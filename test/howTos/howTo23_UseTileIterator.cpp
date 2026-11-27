@@ -23,6 +23,7 @@
 #include <hvt/engine/framePass.h>
 #include <hvt/engine/taskCreationHelpers.h>
 #include <hvt/engine/tileIterator.h>
+#include <hvt/engine/tileLayout.h>
 #include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/blurTask.h>
 #include <hvt/tasks/ssaoTask.h>
@@ -343,9 +344,8 @@ HVT_TEST(howTo, useTileIteratorWithSSAO)
         const SdfPath colorCorrectionTask =
             taskManager->GetTaskPath(HdxPrimitiveTokens->colorCorrectionTask);
 
-        // The effect parameters are given as the initial task parameters, because the tile
-        // margin below is computed from the parameters stored in the task manager, before the
-        // commit function first runs.
+        // The effect parameters are the initial task parameters; the commit function above only
+        // updates the view, and the tile layout computation below runs it first.
         hvt::SSAOTaskParams initialParams;
         initialParams.ao.isEnabled         = true;
         initialParams.ao.isShowOnlyEnabled = true;
@@ -370,8 +370,8 @@ HVT_TEST(howTo, useTileIteratorWithSSAO)
     };
 
     // Builds the depth guide with a depth-only sweep over the image, then stores it in the task
-    // parameters. It must be stored before the TileIterator initialization, which computes the
-    // tile margin from the stored parameters. The tasks share the guide, so it stays alive as
+    // parameters. It must be stored before the tile layout computation, which runs the commit
+    // functions and reads the stored parameters. The tasks share the guide, so it stays alive as
     // long as they hold it, whatever happens to the builder.
     // The sweep renders with the depth-only frame pass above, which contains only the tasks
     // required to render the depth, and reuses the renderTile helper i.e., the same camera,
@@ -384,18 +384,19 @@ HVT_TEST(howTo, useTileIteratorWithSSAO)
     ASSERT_TRUE(depthGuide);
     ASSERT_EQ(hvt::SetSSAODepthGuide(*taskManager, depthGuide), 1u);
 
-    // Initializes the TileIterator. The margin is queried from the post-processing tasks of the
-    // frame pass i.e., the ssao task, so the effect stays stable at the tile borders: with the
-    // depth guide, it only covers the denoising blur. The image to tile is given by the view
-    // context.
-    hvt::TileIterator tileIterator;
-
+    // Computes the tile layout from the post-processing tasks of the frame pass i.e., the ssao
+    // task: with the depth guide, the margin only covers the denoising blur. The guide stored
+    // above is in the task parameters, and the commit function keeps it.
     hvt::ScreenSpaceKernelEffect::MarginContext viewContext;
     viewContext.imageResolution  = GfVec2i(kImageWidth, kImageHeight);
     viewContext.projectionMatrix = stage.projectionMatrix();
     viewContext.viewMatrix       = viewMatrix;
 
-    ASSERT_TRUE(tileIterator.Initialize(*taskManager, GfVec2i(kTileSize, kTileSize), viewContext));
+    const hvt::TileLayout tileLayout = hvt::ComputeTileLayout(
+        *taskManager, GfVec2i(kTileSize, kTileSize), hvt::TileIterator::kMaxTileSize, viewContext);
+    hvt::TileIterator tileIterator;
+    ASSERT_TRUE(tileIterator.Initialize(
+        viewContext.imageResolution, tileLayout.margin, tileLayout.tileSize));
     EXPECT_EQ(tileIterator.GetTileMargin(), 8);
     EXPECT_EQ(tileIterator.GetTileSize(), GfVec2i(kTileSize, kTileSize));
 
@@ -461,9 +462,8 @@ HVT_TEST(howTo, useTileIteratorWithBlur)
         const SdfPath presentTask =
             sceneFramePass->GetTaskManager()->GetTaskPath(HdxPrimitiveTokens->presentTask);
 
-        // The blur amount is also given as the initial task parameter, because the tile margin
-        // below is computed from the parameters stored in the task manager, before the commit
-        // function first runs.
+        // The blur amount seeds the task; the commit function above keeps it current at every
+        // render, and the tile layout computation below runs it first.
         hvt::BlurTaskParams initialParams;
         initialParams.blurAmount = kBlurAmount;
 
@@ -471,18 +471,19 @@ HVT_TEST(howTo, useTileIteratorWithBlur)
             initialParams, fnCommit, presentTask, hvt::TaskManager::InsertionOrder::insertBefore);
     }
 
-    // Initializes the TileIterator. The margin is queried from the post-processing tasks of the
-    // frame pass i.e., the blur task, so the effect stays stable at the tile borders. The image
-    // to tile is given by the view context.
-    hvt::TileIterator tileIterator;
-
+    // Computes the tile layout from the post-processing tasks of the frame pass i.e., the blur
+    // task, so the effect stays stable at the tile borders. The commit functions run first, so
+    // the blur amount they set is seen.
     hvt::ScreenSpaceKernelEffect::MarginContext viewContext;
     viewContext.imageResolution  = GfVec2i(kImageWidth, kImageHeight);
     viewContext.projectionMatrix = stage.projectionMatrix();
     viewContext.viewMatrix       = viewMatrix;
 
+    const hvt::TileLayout tileLayout = hvt::ComputeTileLayout(*sceneFramePass->GetTaskManager(),
+        GfVec2i(kTileSize, kTileSize), hvt::TileIterator::kMaxTileSize, viewContext);
+    hvt::TileIterator tileIterator;
     ASSERT_TRUE(tileIterator.Initialize(
-        *sceneFramePass->GetTaskManager(), GfVec2i(kTileSize, kTileSize), viewContext));
+        viewContext.imageResolution, tileLayout.margin, tileLayout.tileSize));
 
     // Renders the tiles and composites them into the final image, validated against the
     // baseline one.

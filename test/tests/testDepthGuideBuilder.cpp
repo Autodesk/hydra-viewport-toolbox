@@ -27,6 +27,7 @@
 #include <hvt/engine/taskCreationHelpers.h>
 #include <hvt/engine/taskManager.h>
 #include <hvt/engine/tileIterator.h>
+#include <hvt/engine/tileLayout.h>
 #include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/depthGuide.h>
@@ -1040,8 +1041,11 @@ HVT_TEST(TestDepthGuideBuilder, TiledWithGuide_MatchesTheUntiledRender)
         viewContext.viewMatrix       = viewMatrix;
 
         hvt::TileIterator tileIterator;
-        ASSERT_TRUE(
-            tileIterator.Initialize(*taskManager, GfVec2i(kTileSize, kTileSize), viewContext));
+        const hvt::TileLayout tileLayout = hvt::ComputeTileLayout(
+            *taskManager, GfVec2i(kTileSize, kTileSize), hvt::TileIterator::kMaxTileSize,
+            viewContext);
+        ASSERT_TRUE(tileIterator.Initialize(
+            viewContext.imageResolution, tileLayout.margin, tileLayout.tileSize));
         ASSERT_EQ(tileIterator.GetTileMargin(), 8);
 
         const std::vector<uint8_t> tiledImage = renderAndCompositeTiles(context, f.stage,
