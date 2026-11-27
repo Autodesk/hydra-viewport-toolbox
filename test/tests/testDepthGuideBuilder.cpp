@@ -1040,8 +1040,8 @@ HVT_TEST(TestDepthGuideBuilder, TiledWithGuide_MatchesTheUntiledRender)
         viewContext.viewMatrix       = viewMatrix;
 
         hvt::TileIterator tileIterator;
-        ASSERT_TRUE(tileIterator.Initialize(GfVec2i(kImageWidth, kImageHeight), *taskManager,
-            GfVec2i(kTileSize, kTileSize), viewContext));
+        ASSERT_TRUE(
+            tileIterator.Initialize(*taskManager, GfVec2i(kTileSize, kTileSize), viewContext));
         ASSERT_EQ(tileIterator.GetTileMargin(), 8);
 
         const std::vector<uint8_t> tiledImage = renderAndCompositeTiles(context, f.stage,

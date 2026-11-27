@@ -23,9 +23,11 @@
 #include <hvt/tasks/screenSpaceKernelEffect.h>
 #include <hvt/tasks/resources.h>
 #include <hvt/tasks/ssaoTask.h>
+// clang-format off
 #if !defined(ADSK_OPENUSD_PENDING)
 #include <hvt/tasks/visualizeAovTask.h>
 #endif
+// clang-format on
 
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/range3d.h>

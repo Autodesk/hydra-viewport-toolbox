@@ -21,8 +21,8 @@
 #include <hvt/engine/tileIterator.h>
 #include <hvt/engine/viewportEngine.h>
 
-#include <hvt/tasks/ScreenSpaceKernelEffect.h>
 #include <hvt/tasks/depthGuide.h>
+#include <hvt/tasks/screenSpaceKernelEffect.h>
 #include <hvt/tasks/ssaoTask.h>
 
 #include <pxr/base/gf/frustum.h>
@@ -396,8 +396,7 @@ HVT_TEST(TestTileIterator, Initialize_SSAODepthGuideShrinksTheMarginToTheBlurRea
     // Without the guide in the stored parameters, the margin covers the SSAO reach, capped at
     // (512 / 4) & ~1 = 128 pixels, and the tile size grows to 4 * 128 = 512.
     hvt::TileIterator iterator(512);
-    ASSERT_TRUE(
-        iterator.Initialize(GfVec2i(1000, 1000), *f.taskManager, GfVec2i(256, 256), context));
+    ASSERT_TRUE(iterator.Initialize(*f.taskManager, GfVec2i(256, 256), context));
     EXPECT_EQ(iterator.GetTileMargin(), 128);
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(512, 512));
 
@@ -405,8 +404,7 @@ HVT_TEST(TestTileIterator, Initialize_SSAODepthGuideShrinksTheMarginToTheBlurRea
     // the tiles keep the hinted size, without a warning.
     params.depthGuide = guide;
     ASSERT_TRUE(f.taskManager->SetTaskValue(ssaoTask, HdTokens->params, VtValue(params)));
-    ASSERT_TRUE(
-        iterator.Initialize(GfVec2i(1000, 1000), *f.taskManager, GfVec2i(256, 256), context));
+    ASSERT_TRUE(iterator.Initialize(*f.taskManager, GfVec2i(256, 256), context));
     EXPECT_EQ(iterator.GetTileMargin(), 8);
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(256, 256));
 

@@ -50,6 +50,7 @@
 #include <pxr/imaging/hgi/shaderProgram.h>
 #include <pxr/imaging/hgi/texture.h>
 
+// clang-format off
 #if defined(__clang__)
 #pragma clang diagnostic pop
 #elif defined(_MSC_VER)
@@ -57,6 +58,7 @@
 #elif defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
+// clang-format on
 
 #include <memory>
 

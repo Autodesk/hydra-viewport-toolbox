@@ -45,6 +45,7 @@
 #include <pxr/imaging/hdx/task.h>
 #include <pxr/imaging/hgi/texture.h>
 
+// clang-format off
 #if __clang__
 #pragma clang diagnostic pop
 #elif defined(_MSC_VER)
@@ -52,6 +53,7 @@
 #elif defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
+// clang-format on
 
 #include <optional>
 
