@@ -33,16 +33,16 @@ class FramePass;
 /// The shaded-tile hook sets the tile framing and render buffer size on the shaded pass,
 /// renders, and returns the pass's resolved color texture; the pass's framing and render
 /// buffer size on hook entry are restored after every tile, so the pass is never left in its
-/// tile state. The sweep-tile hook drives a DepthOnly-preset pass created on the shaded
+/// tile state. The prepass-tile hook drives a DepthOnly-preset pass created on the shaded
 /// pass's render index, configured from the planning view and the shaded pass's depth inputs
 /// at every tile, and returns its resolved depth texture.
 ///
 /// Each hook renders one frame per tile — the Storm model; progressive delegates would need
-/// a convergence loop. The sweep pass keeps its tile-sized depth buffers until the renderer
+/// a convergence loop. The prepass keeps its tile-sized depth buffers until the renderer
 /// is destroyed: destroy the renderer after an export to release them.
 ///
 /// \code
-/// hvt::TiledRenderManager tiled(*sceneFramePass, hgi);
+/// hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), hgi);
 /// hvt::FramePassTileRenderer tiles(*sceneFramePass);
 ///
 /// hvt::TiledRenderManager::Settings settings;
@@ -51,17 +51,17 @@ class FramePass;
 /// settings.depthGuide = { /*scale=*/4 };
 ///
 /// hvt::TiledRenderManager::Hooks hooks;
-/// hooks.renderShadedTile = tiles.MakeShadedTileHook();
-/// hooks.renderSweepTile  = tiles.MakeSweepTileHook(settings.view);
+/// hooks.renderShadedTile      = tiles.MakeShadedTileHook();
+/// hooks.renderDepthPrepassTile = tiles.MakeDepthPrepassTileHook();
 ///
-/// const hvt::RenderResult result = tiled.Render(settings, hooks);
+/// const hvt::TiledRenderManager::RenderResult result = tiled.Render(settings, hooks);
 /// \endcode
 class HVT_API FramePassTileRenderer
 {
 public:
     /// Constructor.
     /// \param shadedPass The frame pass rendering the shaded tiles: its params feed the
-    /// planning view and the sweep pass, and its render index hosts the sweep pass. The pass
+    /// planning view and the prepass, and its render index hosts the prepass frame pass. The pass
     /// and its render index must outlive the renderer — and the renderer must outlive the
     /// hooks it makes, which render through it.
     explicit FramePassTileRenderer(FramePass& shadedPass);
@@ -82,18 +82,17 @@ public:
     /// shaded pass and returns its resolved color texture.
     TiledRenderManager::RenderTileFn MakeShadedTileHook();
 
-    /// The sweep-tile hook (see TiledRenderManager::Hooks::renderSweepTile): drives a
+    /// The prepass-tile hook (see TiledRenderManager::Hooks::renderDepthPrepassTile): drives a
     /// DepthOnly-preset pass and returns its resolved depth texture. The pass is created on
-    /// the shaded pass's render index on first use, and reconfigured from the given planning
-    /// view and the shaded pass's depth inputs at every tile.
-    TiledRenderManager::RenderTileFn MakeSweepTileHook(
-        ScreenSpaceKernelEffect::MarginContext const& view);
+    /// the shaded pass's render index on first use, and reconfigured from the planning view of
+    /// each request and the shaded pass's depth inputs at every tile.
+    TiledRenderManager::RenderTileFn MakeDepthPrepassTileHook();
 
 private:
     /// The shaded frame pass.
     FramePass* _shadedPass { nullptr };
-    /// The depth-only sweep pass, created on first use.
-    std::unique_ptr<FramePass> _sweepPass;
+    /// The depth-prepass frame pass, created on first use.
+    std::unique_ptr<FramePass> _depthPrepassPass;
 };
 
 } // namespace HVT_NS

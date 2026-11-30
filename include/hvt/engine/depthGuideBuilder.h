@@ -67,8 +67,8 @@ class FramePass;
 ///
 /// The guide is a full-image R32F texture holding, per texel, the raw depth of the closest
 /// surface of its scale x scale block of image pixels (a min-reduce), in the row order of the
-/// backend's textures. The builder produces it with a depth-only sweep over the image: each
-/// sweep tile is rendered by the application (through a callback) on a dedicated depth-only
+/// backend's textures. The builder produces it with a depth-only prepass over the image: each
+/// prepass tile is rendered by the application (through a callback) on a dedicated depth-only
 /// frame pass, then min-reduced straight into the guide on the GPU. Memory is bounded by the
 /// guide plus one tile's buffers; no full-image CPU buffer is allocated and nothing is read
 /// back on the GPU path.
@@ -89,7 +89,7 @@ class FramePass;
 class HVT_API DepthGuideBuilder
 {
 public:
-    /// How the min-reduce of each sweep tile into the guide is performed.
+    /// How the min-reduce of each prepass tile into the guide is performed.
     enum class Reduction
     {
         /// A compute pass reduces each tile's resolved depth straight into the guide texture.
@@ -101,16 +101,16 @@ public:
         Cpu
     };
 
-    /// Renders one sweep tile. The builder has already set the framing (tile.framing) and the
-    /// render buffer size of the sweep frame pass; the callback sets the same camera, clipping
+    /// Renders one prepass tile. The builder has already set the framing (tile.framing) and the
+    /// render buffer size of the prepass frame pass; the callback sets the same camera, clipping
     /// range and MSAA settings as the shaded pass, renders, and waits for the GPU. It must not
     /// change the framing or the render buffer size.
-    /// \param tile The tile to render, from the builder's sweep TileIterator.
+    /// \param tile The tile to render, from the builder's prepass TileIterator.
     using RenderTileFn = std::function<void(TileContext const& tile)>;
 
     /// Constructor.
     /// \param hgi The Hgi instance the guide texture and the reduction run on.
-    /// \param reduction How each sweep tile is min-reduced into the guide (GPU by default).
+    /// \param reduction How each prepass tile is min-reduced into the guide (GPU by default).
     explicit DepthGuideBuilder(PXR_NS::Hgi* hgi, Reduction reduction = Reduction::Gpu);
 
     /// Destructor; destroys the reduction resources. The guides already built stay alive.
@@ -131,46 +131,46 @@ public:
     /// not report a limit.
     static int ChooseScale(PXR_NS::GfVec2i const& imageSize, size_t budgetBytes);
 
-    /// Returns the sweep tile margin a scale needs: scale - 1, rounded up to even (0, 2, 4 for
+    /// Returns the prepass tile margin a scale needs: scale - 1, rounded up to even (0, 2, 4 for
     /// the scales 1, 2, 4). The margin guarantees that a pixel block straddling a tile border is
     /// still inside its owner's render buffer, so no cross-tile reduction is needed.
-    static int GetSweepMargin(int scale);
+    static int GetDepthPrepassMargin(int scale);
 
-    /// Runs the depth-only sweep over the image and fills the guide.
+    /// Runs the depth-only prepass over the image and fills the guide.
     ///
-    /// The builder splits the image with its own TileIterator (margin GetSweepMargin(scale),
-    /// tile size from sweepTileSizeHint, independent of the shaded tiles). For each sweep tile,
+    /// The builder splits the image with its own TileIterator (margin GetDepthPrepassMargin(scale),
+    /// tile size from prepassTileSizeHint, independent of the shaded tiles). For each prepass tile,
     /// it sets the tile framing and render buffer size on the frame pass, calls renderTile, then
-    /// reduces the tile's resolved depth AOV into the guide. The sweep stops at the first tile
+    /// reduces the tile's resolved depth AOV into the guide. The prepass stops at the first tile
     /// that fails.
     ///
     /// The frame pass must be a dedicated depth-only pass, created with the DepthOnly preset
     /// task list (ViewportEngine::CreateFramePass with FramePass::PresetTaskLists::DepthOnly);
     /// any other pass is a coding error. Build sets the render outputs of the pass to the depth
-    /// AOV, so the sweep allocates no color render buffer.
+    /// AOV, so the prepass allocates no color render buffer.
     ///
-    /// \param sweepFramePass The depth-only frame pass the render-tile callback renders with.
+    /// \param prepassFramePass The depth-only frame pass the render-tile callback renders with.
     /// \param imageSize The full image size, in pixels.
     /// \param scale The guide downsampling scale; the guide is ceil(imageSize / scale). 1 is
     /// the full resolution.
-    /// \param sweepTileSizeHint The desired sweep tile render buffer size, in pixels. Larger
-    /// sweep tiles mean fewer geometry passes but larger transient buffers; the shaded tile
+    /// \param prepassTileSizeHint The desired prepass tile render buffer size, in pixels. Larger
+    /// prepass tiles mean fewer geometry passes but larger transient buffers; the shaded tile
     /// size is a good default.
-    /// \param renderTile Renders one sweep tile (see RenderTileFn).
+    /// \param renderTile Renders one prepass tile (see RenderTileFn).
     /// \return The complete guide, or null on invalid arguments or a failure.
-    DepthGuidePtr Build(FramePass& sweepFramePass, PXR_NS::GfVec2i const& imageSize, int scale,
-        PXR_NS::GfVec2i const& sweepTileSizeHint, RenderTileFn const& renderTile);
+    DepthGuidePtr Build(FramePass& prepassFramePass, PXR_NS::GfVec2i const& imageSize, int scale,
+        PXR_NS::GfVec2i const& prepassTileSizeHint, RenderTileFn const& renderTile);
 
     /// Starts a new guide for an image size and scale, releasing the builder's reference to any
-    /// previous one. Lower-level entry point, for applications that drive their own sweep
+    /// previous one. Lower-level entry point, for applications that drive their own prepass
     /// loop: render each tile with tile.framing, then call AccumulateTile with the tile and its
     /// resolved depth AOV.
     /// \return False, leaving no guide, on invalid arguments.
     bool Begin(PXR_NS::GfVec2i const& imageSize, int scale);
 
-    /// Min-reduces the owned guide texels of one sweep tile into the guide.
+    /// Min-reduces the owned guide texels of one prepass tile into the guide.
     /// \param tile The tile, as produced by a TileIterator with a margin of at least
-    /// GetSweepMargin(scale), and rendered with tile.framing.
+    /// GetDepthPrepassMargin(scale), and rendered with tile.framing.
     /// \param resolvedTileDepth The tile's resolved depth AOV texture.
     /// \return False, leaving the guide incomplete, on invalid arguments or a failure.
     /// \note A tile owns the guide texels whose block of image pixels starts in the tile's
@@ -179,7 +179,7 @@ public:
     /// that is a coding error.
     bool AccumulateTile(TileContext const& tile, PXR_NS::HgiTextureHandle const& resolvedTileDepth);
 
-    /// Returns true once every guide texel was written exactly once i.e., the sweep covered the
+    /// Returns true once every guide texel was written exactly once i.e., the prepass covered the
     /// image.
     bool IsComplete() const;
 
@@ -189,7 +189,7 @@ public:
     /// Releases the guide being built and the builder's reference to a completed one, without
     /// touching the guides already handed out: they stay alive with their holders. The GPU
     /// reduction resources persist. Called by TiledRenderManager at the end of a render, and
-    /// useful after abandoning a hand-driven sweep.
+    /// useful after abandoning a hand-driven prepass.
     void Reset();
 
 private:
@@ -206,7 +206,7 @@ private:
     bool _AccumulateTileCpu(PXR_NS::GfVec2i const& pixelOffset, PXR_NS::GfVec2i const& guideOrigin,
         PXR_NS::GfVec2i const& guideCount, PXR_NS::GfVec2i const& bufferSize,
         PXR_NS::HgiTextureHandle const& resolvedTileDepth);
-    // Uploads the CPU staging guide into the guide texture, once the sweep is complete.
+    // Uploads the CPU staging guide into the guide texture, once the prepass is complete.
     void _UploadCpuGuide();
 
     PXR_NS::Hgi* _hgi { nullptr };
@@ -219,7 +219,7 @@ private:
     PXR_NS::GfVec2i _imageSize { 0, 0 };
     PXR_NS::GfVec2i _guideSize { 0, 0 };
 
-    // The number of guide texels the accumulated tiles own; the sweep is complete when this
+    // The number of guide texels the accumulated tiles own; the prepass is complete when this
     // reaches the guide texel count.
     size_t _accumulatedTexels { 0 };
 

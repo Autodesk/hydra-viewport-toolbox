@@ -804,7 +804,7 @@ This example (refer to
 implementation details) renders the same image through `hvt::TiledRenderManager`
 (`tiledRenderManager.h`): the manager owns the sequence — it flushes the task commit functions,
 computes the tile layout from the post-processing effects, optionally builds the SSAO depth
-guide with a depth-only sweep, renders every tile, and composites the valid regions — but never
+guide with a depth-only prepass, renders every tile, and composites the valid regions — but never
 the rendering itself. Every tile is rendered through the `renderShadedTile` hook, which returns
 the texture it rendered; HVT's own clients fill the hooks from `hvt::FramePassTileRenderer`
 (`framePassTileRenderer.h`), the frame-pass implementation, and a client with layers above the
@@ -812,7 +812,7 @@ frame pass (Revit/ARG) implements the same hooks over its own architecture.
 
 ```cpp
 hvt::FramePassTileRenderer tiles(*sceneFramePass);
-hvt::TiledRenderManager tiled(*sceneFramePass, hgi);
+hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), hgi);
 
 hvt::TiledRenderManager::Settings settings;
 settings.imageSize    = GfVec2i(1200, 800);
@@ -821,8 +821,8 @@ settings.view         = tiles.MakeMarginContext(settings.imageSize);
 settings.depthGuide   = { /*scale=*/4 }; // optional: the SSAO depth guide.
 
 hvt::TiledRenderManager::Hooks hooks;
-hooks.renderShadedTile = tiles.MakeShadedTileHook();
-hooks.renderSweepTile   = tiles.MakeSweepTileHook(settings.view);
+hooks.renderShadedTile      = tiles.MakeShadedTileHook();
+hooks.renderDepthPrepassTile = tiles.MakeDepthPrepassTileHook();
 
 // The whole render runs inside one frame callback: the GPU context must be current.
 context.run([&]() { result = tiled.Render(settings, hooks); return false; }, sceneFramePass.get());

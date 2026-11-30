@@ -14,7 +14,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The compute pass of DepthGuideBuilder: min-reduces the owned guide texels of one sweep tile
+// The compute pass of DepthGuideBuilder: min-reduces the owned guide texels of one prepass tile
 // into the guide texture. See include/hvt/engine/depthGuideBuilder.h for the guide contract.
 
 -- configuration
@@ -53,7 +53,7 @@ void main(void)
     // Min-reduce the block of image pixels the guide texel covers: the raw depth of the closest
     // surface (a min, never an average: averaging dissolves thin occluders). The block starts
     // in the valid region of the tile and reaches at most uScale - 1 pixels past it, which the
-    // sweep margin keeps inside the tile buffer.
+    // prepass margin keeps inside the tile buffer.
     float depth = 1.0;
     for (int j = 0; j < uScale; ++j)
     {

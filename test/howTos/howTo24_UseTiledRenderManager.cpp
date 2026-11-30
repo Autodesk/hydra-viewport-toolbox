@@ -111,7 +111,7 @@ void runTiledRenderAndValidate(TestHelpers::TestContext& context,
     hvt::TiledRenderManager::Settings const& settings, hvt::TiledRenderManager::Hooks const& hooks,
     std::string const& computedImageName, std::string const& imageFile)
 {
-    hvt::RenderResult result;
+    hvt::TiledRenderManager::RenderResult result;
     context.run(
         [&]() {
             result = tiled.Render(settings, hooks);
@@ -138,7 +138,7 @@ void runTiledRenderAndValidate(TestHelpers::TestContext& context,
 //
 // How to render an image tile by tile with the TiledRenderManager.
 //
-// The manager owns the sequence — planning, the optional depth-guide sweep, the tile loop and
+// The manager owns the sequence — planning, the optional depth-guide prepass, the tile loop and
 // the composite — but never the rendering itself: every tile is rendered through the
 // renderShadedTile hook, which returns the texture it rendered. HVT's own clients fill the
 // hooks from FramePassTileRenderer, the frame-pass implementation; a client with layers above
@@ -165,10 +165,10 @@ HVT_TEST(howTo, useTiledRenderManager)
     configureFramePass(*context, stage, sceneFramePass, viewMatrix);
 
     // HVT's own usage goes through the same hooks as everyone else: FramePassTileRenderer
-    // implements them over the frame pass, driving the shaded pass (and a depth-only sweep
+    // implements them over the frame pass, driving the shaded pass (and a depth-only prepass
     // pass, created on demand) and restoring the pass after every tile.
     hvt::FramePassTileRenderer tiles(*sceneFramePass);
-    hvt::TiledRenderManager tiled(*sceneFramePass, context->_backend->hgi());
+    hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), context->_backend->hgi());
 
     hvt::TiledRenderManager::Settings settings;
     settings.imageSize    = GfVec2i(kImageWidth, kImageHeight);
@@ -176,8 +176,8 @@ HVT_TEST(howTo, useTiledRenderManager)
     settings.view         = tiles.MakeMarginContext(settings.imageSize);
 
     hvt::TiledRenderManager::Hooks hooks;
-    hooks.renderShadedTile = tiles.MakeShadedTileHook();
-    hooks.renderSweepTile  = tiles.MakeSweepTileHook(settings.view);
+    hooks.renderShadedTile      = tiles.MakeShadedTileHook();
+    hooks.renderDepthPrepassTile = tiles.MakeDepthPrepassTileHook();
 
     runTiledRenderAndValidate(
         *context, sceneFramePass, tiled, settings, hooks, computedImageName, imageFile);
@@ -188,7 +188,7 @@ HVT_TEST(howTo, useTiledRenderManager)
 //
 // The SSAO task is added to the frame pass as in the useSSAORenderTask example. The SSAO
 // samples can reach far outside a tile, so the render is given a depth guide: a downsampled
-// depth of the full image, which the manager builds with a depth-only sweep before the first
+// depth of the full image, which the manager builds with a depth-only prepass before the first
 // tile, wires into the SSAO task parameters, and clears when the render ends. The tile
 // margin, computed from the committed task parameters, then only covers the SSAO denoising
 // blur, and the composited image shows no tile seam.
@@ -254,11 +254,11 @@ HVT_TEST(howTo, useTiledRenderManagerWithSSAO)
             hvt::TaskManager::InsertionOrder::insertBefore);
     }
 
-    // The tiled render with a depth guide: the manager runs the depth-only sweep through the
-    // renderSweepTile hook, reduces it into the guide, wires the guide into the SSAO task
+    // The tiled render with a depth guide: the manager runs the depth-only prepass through the
+    // renderDepthPrepassTile hook, reduces it into the guide, wires the guide into the SSAO task
     // parameters, and clears it when the render ends.
     hvt::FramePassTileRenderer tiles(*sceneFramePass);
-    hvt::TiledRenderManager tiled(*sceneFramePass, context->_backend->hgi());
+    hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), context->_backend->hgi());
 
     hvt::TiledRenderManager::Settings settings;
     settings.imageSize    = GfVec2i(kImageWidth, kImageHeight);
@@ -267,8 +267,8 @@ HVT_TEST(howTo, useTiledRenderManagerWithSSAO)
     settings.depthGuide   = { /*scale=*/kGuideScale };
 
     hvt::TiledRenderManager::Hooks hooks;
-    hooks.renderShadedTile = tiles.MakeShadedTileHook();
-    hooks.renderSweepTile  = tiles.MakeSweepTileHook(settings.view);
+    hooks.renderShadedTile      = tiles.MakeShadedTileHook();
+    hooks.renderDepthPrepassTile = tiles.MakeDepthPrepassTileHook();
 
     runTiledRenderAndValidate(
         *context, sceneFramePass, tiled, settings, hooks, computedImageName, imageFile);
@@ -327,7 +327,7 @@ HVT_TEST(howTo, useTiledRenderManagerWithBlur)
     }
 
     hvt::FramePassTileRenderer tiles(*sceneFramePass);
-    hvt::TiledRenderManager tiled(*sceneFramePass, context->_backend->hgi());
+    hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), context->_backend->hgi());
 
     hvt::TiledRenderManager::Settings settings;
     settings.imageSize    = GfVec2i(kImageWidth, kImageHeight);
@@ -335,8 +335,8 @@ HVT_TEST(howTo, useTiledRenderManagerWithBlur)
     settings.view         = tiles.MakeMarginContext(settings.imageSize);
 
     hvt::TiledRenderManager::Hooks hooks;
-    hooks.renderShadedTile = tiles.MakeShadedTileHook();
-    hooks.renderSweepTile  = tiles.MakeSweepTileHook(settings.view);
+    hooks.renderShadedTile      = tiles.MakeShadedTileHook();
+    hooks.renderDepthPrepassTile = tiles.MakeDepthPrepassTileHook();
 
     runTiledRenderAndValidate(
         *context, sceneFramePass, tiled, settings, hooks, computedImageName, imageFile);

@@ -167,7 +167,7 @@ int DepthGuideBuilder::ChooseScale(GfVec2i const& imageSize, size_t budgetBytes)
     return 0;
 }
 
-int DepthGuideBuilder::GetSweepMargin(int scale)
+int DepthGuideBuilder::GetDepthPrepassMargin(int scale)
 {
     if (scale <= 1)
     {
@@ -178,8 +178,8 @@ int DepthGuideBuilder::GetSweepMargin(int scale)
     return margin + (margin & 1);
 }
 
-DepthGuidePtr DepthGuideBuilder::Build(FramePass& sweepFramePass, GfVec2i const& imageSize,
-    int scale, GfVec2i const& sweepTileSizeHint, RenderTileFn const& renderTile)
+DepthGuidePtr DepthGuideBuilder::Build(FramePass& prepassFramePass, GfVec2i const& imageSize,
+    int scale, GfVec2i const& prepassTileSizeHint, RenderTileFn const& renderTile)
 {
     if (!renderTile)
     {
@@ -187,19 +187,19 @@ DepthGuidePtr DepthGuideBuilder::Build(FramePass& sweepFramePass, GfVec2i const&
         return nullptr;
     }
 
-    if (sweepTileSizeHint[0] <= 0 || sweepTileSizeHint[1] <= 0)
+    if (prepassTileSizeHint[0] <= 0 || prepassTileSizeHint[1] <= 0)
     {
-        TF_CODING_ERROR("DepthGuideBuilder: the sweep tile size (%d, %d) must be positive.",
-            sweepTileSizeHint[0], sweepTileSizeHint[1]);
+        TF_CODING_ERROR("DepthGuideBuilder: the prepass tile size (%d, %d) must be positive.",
+            prepassTileSizeHint[0], prepassTileSizeHint[1]);
         return nullptr;
     }
 
     // The render outputs of the pass are overwritten below: on a shaded pass, that would
     // silently stop its color rendering.
-    if (sweepFramePass.GetPresetTaskLists() != FramePass::PresetTaskLists::DepthOnly)
+    if (prepassFramePass.GetPresetTaskLists() != FramePass::PresetTaskLists::DepthOnly)
     {
         TF_CODING_ERROR(
-            "DepthGuideBuilder: the sweep frame pass must be created with the DepthOnly preset "
+            "DepthGuideBuilder: the prepass frame pass must be created with the DepthOnly preset "
             "task list.");
         return nullptr;
     }
@@ -209,43 +209,43 @@ DepthGuidePtr DepthGuideBuilder::Build(FramePass& sweepFramePass, GfVec2i const&
         return nullptr; // Begin posted the coding error.
     }
 
-    TileIterator sweep;
-    if (!sweep.Initialize(imageSize, GetSweepMargin(scale), sweepTileSizeHint))
+    TileIterator prepass;
+    if (!prepass.Initialize(imageSize, GetDepthPrepassMargin(scale), prepassTileSizeHint))
     {
         TF_CODING_ERROR(
-            "DepthGuideBuilder: the sweep tile size (%d, %d) is invalid for the image "
+            "DepthGuideBuilder: the prepass tile size (%d, %d) is invalid for the image "
             "size (%d, %d) and the maximum tile size.",
-            sweepTileSizeHint[0], sweepTileSizeHint[1], imageSize[0], imageSize[1]);
+            prepassTileSizeHint[0], prepassTileSizeHint[1], imageSize[0], imageSize[1]);
         _ResetGuide();
         return nullptr;
     }
 
     // The color AOV would only cost render buffer memory and resolve time.
-    sweepFramePass.params().renderOutputs = { HdAovTokens->depth };
+    prepassFramePass.params().renderOutputs = { HdAovTokens->depth };
 
-    const GfVec2i sweepTileSize = sweep.GetTileSize();
-    while (!sweep.IsDone())
+    const GfVec2i prepassTileSize = prepass.GetTileSize();
+    while (!prepass.IsDone())
     {
-        const TileContext tile = sweep.Next();
+        const TileContext tile = prepass.Next();
 
         // The callback only sets the view and renders: the tile placement is the builder's.
-        sweepFramePass.params().renderBufferSize = sweepTileSize;
-        sweepFramePass.params().viewInfo.framing = tile.framing;
+        prepassFramePass.params().renderBufferSize = prepassTileSize;
+        prepassFramePass.params().viewInfo.framing = tile.framing;
 
         renderTile(tile);
 
         // The reduction maps tile texels to image texels with the tile framing, so a tile
         // rendered with another one would land at the wrong place in the guide.
-        if (sweepFramePass.params().viewInfo.framing != tile.framing)
+        if (prepassFramePass.params().viewInfo.framing != tile.framing)
         {
             TF_CODING_ERROR(
-                "DepthGuideBuilder: the render-tile callback changed the sweep tile framing "
-                "of the sweep frame pass (see RenderTileFn).");
+                "DepthGuideBuilder: the render-tile callback changed the prepass tile framing "
+                "of the prepass frame pass (see RenderTileFn).");
             _ResetGuide();
             return nullptr;
         }
 
-        if (!AccumulateTile(tile, sweepFramePass.GetRenderTexture(HdAovTokens->depth)))
+        if (!AccumulateTile(tile, prepassFramePass.GetRenderTexture(HdAovTokens->depth)))
         {
             _ResetGuide();
             return nullptr; // AccumulateTile posted the coding error.
@@ -255,7 +255,7 @@ DepthGuidePtr DepthGuideBuilder::Build(FramePass& sweepFramePass, GfVec2i const&
     if (!IsComplete())
     {
         const size_t guideTexelCount = static_cast<size_t>(_guideSize[0]) * _guideSize[1];
-        TF_CODING_ERROR("DepthGuideBuilder: the sweep left %zu of %zu guide texels unwritten.",
+        TF_CODING_ERROR("DepthGuideBuilder: the prepass left %zu of %zu guide texels unwritten.",
             guideTexelCount - std::min(_accumulatedTexels, guideTexelCount), guideTexelCount);
         _ResetGuide();
         return nullptr;
@@ -420,7 +420,7 @@ bool DepthGuideBuilder::AccumulateTile(
 
     _accumulatedTexels += static_cast<size_t>(guideCount[0]) * guideCount[1];
 
-    // The CPU staging guide is uploaded once, when the sweep completes.
+    // The CPU staging guide is uploaded once, when the prepass completes.
     if (_reduction == Reduction::Cpu && IsComplete())
     {
         _UploadCpuGuide();

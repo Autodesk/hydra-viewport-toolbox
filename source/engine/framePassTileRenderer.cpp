@@ -66,13 +66,15 @@ ScreenSpaceKernelEffect::MarginContext FramePassTileRenderer::MakeMarginContext(
 
 TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeShadedTileHook()
 {
-    return [this](TileContext const& tile) -> HgiTextureHandle
+    return [this](TiledRenderManager::TileRenderRequest const& request) -> HgiTextureHandle
     {
+        const TileContext& tile = request.tile;
+
         // The pass's current framing and buffer size are the client's: restore them after
         // the tile, so the pass is never left in its tile state.
-        FramePassParams& params                = _shadedPass->params();
-        const GfVec2i clientBufferSize         = params.renderBufferSize;
-        const CameraUtilFraming clientFraming   = params.viewInfo.framing;
+        FramePassParams& params              = _shadedPass->params();
+        const GfVec2i clientBufferSize       = params.renderBufferSize;
+        const CameraUtilFraming clientFraming = params.viewInfo.framing;
 
         ApplyTileToPass(*_shadedPass, tile);
         _shadedPass->Render();
@@ -84,33 +86,35 @@ TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeShadedTileHook()
     };
 }
 
-TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeSweepTileHook(
-    ScreenSpaceKernelEffect::MarginContext const& view)
+TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeDepthPrepassTileHook()
 {
-    return [this, view](TileContext const& tile) -> HgiTextureHandle
+    return [this](TiledRenderManager::TileRenderRequest const& request) -> HgiTextureHandle
     {
-        if (!_sweepPass)
+        const TileContext& tile = request.tile;
+        const ScreenSpaceKernelEffect::MarginContext& view = *request.view;
+
+        if (!_depthPrepassPass)
         {
             // A unique uid: two renderers can share a render index. A sibling of the shaded
-            // pass path, so the pass's prim dump stays clean of the sweep's prims.
+            // pass path, so the pass's prim dump stays clean of the prepass's prims.
             static std::atomic<int> counter { 0 };
             FramePassDescriptor passDesc;
             passDesc.renderIndex = _shadedPass->GetRenderIndex();
             passDesc.uid         = _shadedPass->GetPath().GetParentPath().AppendChild(
-                TfToken("tiledSweep" + std::to_string(counter++)));
-            _sweepPass =
+                TfToken("tiledDepthPrepass" + std::to_string(counter++)));
+            _depthPrepassPass =
                 ViewportEngine::CreateFramePass(passDesc, FramePass::PresetTaskLists::DepthOnly);
-            if (!_sweepPass)
+            if (!_depthPrepassPass)
             {
-                TF_CODING_ERROR("FramePassTileRenderer: failed to create the sweep frame pass.");
+                TF_CODING_ERROR("FramePassTileRenderer: failed to create the prepass frame pass.");
                 return {};
             }
         }
 
-        // The sweep must resolve the same depth the SSAO raw pass reads: the view from the
-        // planning context, everything depth-related from the shaded pass — refreshed at
-        // every tile, so a render with another camera or other depth inputs sweeps correctly.
-        FramePassParams& params       = _sweepPass->params();
+        // The prepass must resolve the same depth the SSAO raw pass reads: the view from the
+        // request, everything depth-related from the shaded pass — refreshed at every tile,
+        // so a render with another camera or other depth inputs builds the guide correctly.
+        FramePassParams& params       = _depthPrepassPass->params();
         FramePassParams const& shaded = _shadedPass->params();
         params.viewInfo.viewMatrix               = view.viewMatrix;
         params.viewInfo.projectionMatrix         = view.projectionMatrix;
@@ -119,7 +123,7 @@ TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeSweepTileHook(
         params.renderParams                      = shaded.renderParams;
         // The shaded pass's renderParams.camera holds its own free camera after any render
         // (GetRenderTasks writes the resolved camera back), and the free camera sits under
-        // the pass path on both backends. Copying it would make the sweep pass render
+        // the pass path on both backends. Copying it would make the prepass render
         // through the shaded pass's camera instead of its own, silently; keep genuine scene
         // cameras only.
         if (shaded.renderParams.camera.IsEmpty() ||
@@ -135,9 +139,9 @@ TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeSweepTileHook(
         params.msaaSampleCount                   = shaded.msaaSampleCount;
         params.renderOutputs                     = { HdAovTokens->depth };
 
-        ApplyTileToPass(*_sweepPass, tile);
-        _sweepPass->Render();
-        return _sweepPass->GetRenderTexture(HdAovTokens->depth);
+        ApplyTileToPass(*_depthPrepassPass, tile);
+        _depthPrepassPass->Render();
+        return _depthPrepassPass->GetRenderTexture(HdAovTokens->depth);
     };
 }
 

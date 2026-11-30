@@ -120,8 +120,8 @@ struct SceneFixture
     hvt::RenderIndexProxyPtr renderIndex;
     hvt::FramePassPtr sceneFramePass;
 
-    // The depth-only frame pass of the DepthGuideBuilder sweep.
-    hvt::FramePassPtr sweepFramePass;
+    // The depth-only frame pass of the DepthGuideBuilder prepass.
+    hvt::FramePassPtr prepassFramePass;
 
     explicit SceneFixture(int contextSize) :
         testContext(TestHelpers::CreateTestContext(contextSize, contextSize)),
@@ -135,7 +135,7 @@ struct SceneFixture
     }
 
     // Opens the test scene and creates the frame passes rendering it: the shaded one and the
-    // depth-only one the DepthGuideBuilder sweeps with.
+    // depth-only one the DepthGuideBuilder renders the prepass with.
     void OpenScene()
     {
         if (!stage.open(testContext->_sceneFilepath))
@@ -151,11 +151,11 @@ struct SceneFixture
         passDesc.uid         = SdfPath("/sceneFramePass");
         sceneFramePass       = hvt::ViewportEngine::CreateFramePass(passDesc);
 
-        hvt::FramePassDescriptor sweepPassDesc;
-        sweepPassDesc.renderIndex = renderIndex->RenderIndex();
-        sweepPassDesc.uid         = SdfPath("/depthSweepFramePass");
-        sweepFramePass            = hvt::ViewportEngine::CreateFramePass(
-            sweepPassDesc, hvt::FramePass::PresetTaskLists::DepthOnly);
+        hvt::FramePassDescriptor prepassPassDesc;
+        prepassPassDesc.renderIndex = renderIndex->RenderIndex();
+        prepassPassDesc.uid         = SdfPath("/depthPrepassFramePass");
+        prepassFramePass            = hvt::ViewportEngine::CreateFramePass(
+            prepassPassDesc, hvt::FramePass::PresetTaskLists::DepthOnly);
     }
 
     // True once the scene is open and the frame passes created.
@@ -207,7 +207,7 @@ void renderTile(TestHelpers::TestContext& context, TestHelpers::TestStage& stage
     context._backend->waitForGPUIdle();
 }
 
-// The sweep callback of the tests: renders the tile through the test context, like the shaded
+// The prepass callback of the tests: renders the tile through the test context, like the shaded
 // tiles of the how-tos.
 hvt::DepthGuideBuilder::RenderTileFn MakeRenderTileFn(TestHelpers::TestContext& context,
     TestHelpers::TestStage& stage, hvt::FramePassPtr const& sceneFramePass,
@@ -376,15 +376,15 @@ TEST(TestDepthGuideBuilder, ChooseScale_PicksTheSmallestScaleThatFits)
     EXPECT_EQ(hvt::DepthGuideBuilder::ChooseScale(GfVec2i(0, 100), 1000u), 0);
 }
 
-TEST(TestDepthGuideBuilder, GetSweepMargin_CoversTheBlockReachRoundedUpToEven)
+TEST(TestDepthGuideBuilder, GetDepthPrepassMargin_CoversTheBlockReachRoundedUpToEven)
 {
-    EXPECT_EQ(hvt::DepthGuideBuilder::GetSweepMargin(1), 0);
-    EXPECT_EQ(hvt::DepthGuideBuilder::GetSweepMargin(2), 2);
-    EXPECT_EQ(hvt::DepthGuideBuilder::GetSweepMargin(3), 2);
-    EXPECT_EQ(hvt::DepthGuideBuilder::GetSweepMargin(4), 4);
-    EXPECT_EQ(hvt::DepthGuideBuilder::GetSweepMargin(5), 4);
-    EXPECT_EQ(hvt::DepthGuideBuilder::GetSweepMargin(0), 0);
-    EXPECT_EQ(hvt::DepthGuideBuilder::GetSweepMargin(-4), 0);
+    EXPECT_EQ(hvt::DepthGuideBuilder::GetDepthPrepassMargin(1), 0);
+    EXPECT_EQ(hvt::DepthGuideBuilder::GetDepthPrepassMargin(2), 2);
+    EXPECT_EQ(hvt::DepthGuideBuilder::GetDepthPrepassMargin(3), 2);
+    EXPECT_EQ(hvt::DepthGuideBuilder::GetDepthPrepassMargin(4), 4);
+    EXPECT_EQ(hvt::DepthGuideBuilder::GetDepthPrepassMargin(5), 4);
+    EXPECT_EQ(hvt::DepthGuideBuilder::GetDepthPrepassMargin(0), 0);
+    EXPECT_EQ(hvt::DepthGuideBuilder::GetDepthPrepassMargin(-4), 0);
 }
 
 // ===========================================================================
@@ -438,10 +438,10 @@ HVT_TEST(TestDepthGuideBuilder, IsTopDownTextureRowOrder_MatchesTheBackend)
 }
 
 // ===========================================================================
-// Sweep ownership (no rendering)
+// Prepass ownership (no rendering)
 // ===========================================================================
 
-TEST(TestDepthGuideBuilder, SweepOwnership_EveryGuideTexelIsOwnedExactlyOnce)
+TEST(TestDepthGuideBuilder, PrepassOwnership_EveryGuideTexelIsOwnedExactlyOnce)
 {
     struct Case
     {
@@ -460,24 +460,24 @@ TEST(TestDepthGuideBuilder, SweepOwnership_EveryGuideTexelIsOwnedExactlyOnce)
 
     for (Case const& testCase : cases)
     {
-        const int margin = hvt::DepthGuideBuilder::GetSweepMargin(testCase.scale);
+        const int margin = hvt::DepthGuideBuilder::GetDepthPrepassMargin(testCase.scale);
         const int guideW = CeilDiv(testCase.imageSize[0], testCase.scale);
         const int guideH = CeilDiv(testCase.imageSize[1], testCase.scale);
 
         // The ownership is verified in both row orders of the backends.
         for (const bool isTopDown : { false, true })
         {
-            hvt::TileIterator sweep;
-            ASSERT_TRUE(sweep.Initialize(
+            hvt::TileIterator prepass;
+            ASSERT_TRUE(prepass.Initialize(
                 testCase.imageSize, margin, GfVec2i(testCase.tileSize, testCase.tileSize)));
 
             std::vector<int> ownerCount(static_cast<size_t>(guideW) * guideH, 0);
 
-            for (unsigned int row = 0; row < sweep.GetNumberOfRows(); ++row)
+            for (unsigned int row = 0; row < prepass.GetNumberOfRows(); ++row)
             {
-                for (unsigned int col = 0; col < sweep.GetNumberOfColumns(); ++col)
+                for (unsigned int col = 0; col < prepass.GetNumberOfColumns(); ++col)
                 {
-                    const hvt::TileContext tile = sweep.GetTile(row, col);
+                    const hvt::TileContext tile = prepass.GetTile(row, col);
 
                     // The valid region of the tile, in texture row order: the y-down convention
                     // of the tile coordinates flips on a bottom-up backend.
@@ -506,7 +506,7 @@ TEST(TestDepthGuideBuilder, SweepOwnership_EveryGuideTexelIsOwnedExactlyOnce)
                         {
                             ++ownerCount[static_cast<size_t>(gy) * guideW + gx];
 
-                            // Every pixel of the block lies inside the tile buffer: the sweep
+                            // Every pixel of the block lies inside the tile buffer: the prepass
                             // margin covers the reach of the block past the valid region.
                             for (int j = 0; j < testCase.scale; ++j)
                             {
@@ -581,14 +581,14 @@ HVT_TEST(TestDepthGuideBuilder, Build_TheGpuAndCpuReductionsAgree)
 
     const GfMatrix4d viewMatrix = f.ViewMatrix();
     const auto renderTileFn =
-        MakeRenderTileFn(*f.testContext, f.stage, f.sweepFramePass, viewMatrix);
+        MakeRenderTileFn(*f.testContext, f.stage, f.prepassFramePass, viewMatrix);
 
     for (const int scale : { 1, 2, 4 })
     {
         // The GPU reduction and the CPU reference produce the same guide, bit for bit: a min
         // over the same depth values is exact.
         hvt::DepthGuideBuilder gpuBuilder(f.testContext->_backend->hgi());
-        hvt::DepthGuidePtr const gpuDepthGuide = gpuBuilder.Build(*f.sweepFramePass,
+        hvt::DepthGuidePtr const gpuDepthGuide = gpuBuilder.Build(*f.prepassFramePass,
             GfVec2i(kImageWidth, kImageHeight), scale, GfVec2i(kTileSize, kTileSize), renderTileFn);
         ASSERT_TRUE(gpuDepthGuide);
         EXPECT_EQ(gpuDepthGuide->GetScale(), scale);
@@ -596,7 +596,7 @@ HVT_TEST(TestDepthGuideBuilder, Build_TheGpuAndCpuReductionsAgree)
 
         hvt::DepthGuideBuilder cpuBuilder(
             f.testContext->_backend->hgi(), hvt::DepthGuideBuilder::Reduction::Cpu);
-        hvt::DepthGuidePtr const cpuDepthGuide = cpuBuilder.Build(*f.sweepFramePass,
+        hvt::DepthGuidePtr const cpuDepthGuide = cpuBuilder.Build(*f.prepassFramePass,
             GfVec2i(kImageWidth, kImageHeight), scale, GfVec2i(kTileSize, kTileSize), renderTileFn);
         ASSERT_TRUE(cpuDepthGuide);
 
@@ -637,12 +637,12 @@ HVT_TEST(TestDepthGuideBuilder, Build_MatchesAMinReduceOfTheUntiledDepth)
     const std::vector<float> untiledDepth = readBackFloatTexture(
         context._backend->hgi(), f.sceneFramePass->GetRenderTexture(HdAovTokens->depth));
 
-    const auto renderTileFn = MakeRenderTileFn(context, f.stage, f.sweepFramePass, viewMatrix);
+    const auto renderTileFn = MakeRenderTileFn(context, f.stage, f.prepassFramePass, viewMatrix);
 
     for (const int scale : { 1, 2, 4 })
     {
         hvt::DepthGuideBuilder builder(context._backend->hgi());
-        hvt::DepthGuidePtr const depthGuide = builder.Build(*f.sweepFramePass,
+        hvt::DepthGuidePtr const depthGuide = builder.Build(*f.prepassFramePass,
             GfVec2i(kImageWidth, kImageHeight), scale, GfVec2i(kTileSize, kTileSize), renderTileFn);
         ASSERT_TRUE(depthGuide);
 
@@ -654,7 +654,7 @@ HVT_TEST(TestDepthGuideBuilder, Build_MatchesAMinReduceOfTheUntiledDepth)
         ASSERT_EQ(guide.size(), expected.size());
 
         // The swept guide equals a min-reduce of the untiled depth, up to one quantization step
-        // of the depth buffer: the sweep tiles and the untiled render rasterize through
+        // of the depth buffer: the prepass tiles and the untiled render rasterize through
         // different projection matrices (the framing scales the projection to the buffer), so
         // the interpolated depth of a handful of pixels falls on the other side of a 24-bit
         // quantization boundary. A min is exact, so any larger difference would be a real
@@ -688,21 +688,21 @@ HVT_TEST(TestDepthGuideBuilder, DepthOnlyPass_ContainsOnlyTheDepthTasks)
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
 
-    EXPECT_EQ(f.sweepFramePass->GetPresetTaskLists(), hvt::FramePass::PresetTaskLists::DepthOnly);
+    EXPECT_EQ(f.prepassFramePass->GetPresetTaskLists(), hvt::FramePass::PresetTaskLists::DepthOnly);
     EXPECT_EQ(f.sceneFramePass->GetPresetTaskLists(), hvt::FramePass::PresetTaskLists::Default);
 
     // Only render tasks, the AOV input task and the present task: no lighting, shadow,
     // selection, color correction or effect task.
-    hvt::TaskManagerPtr const& sweepTaskManager = f.sweepFramePass->GetTaskManager();
+    hvt::TaskManagerPtr const& prepassTaskManager = f.prepassFramePass->GetTaskManager();
     SdfPathVector taskPaths;
-    sweepTaskManager->GetTaskPaths(
+    prepassTaskManager->GetTaskPaths(
         hvt::TaskFlagsBits::kAllTaskBits, /*ignoreDisabled=*/false, taskPaths);
     ASSERT_FALSE(taskPaths.empty());
 
     size_t renderTaskCount = 0;
     for (SdfPath const& taskPath : taskPaths)
     {
-        HdTaskSharedPtr const task = sweepTaskManager->GetTask(taskPath);
+        HdTaskSharedPtr const task = prepassTaskManager->GetTask(taskPath);
         const bool isRenderTask    = dynamic_cast<HdxRenderTask const*>(task.get()) != nullptr;
         renderTaskCount += isRenderTask ? 1 : 0;
         EXPECT_TRUE(isRenderTask || dynamic_cast<hvt::AovInputTask const*>(task.get()) ||
@@ -723,19 +723,19 @@ HVT_TEST(TestDepthGuideBuilder, DepthOnlyPass_RendersTheDepthAovAndAuthorsNoLigh
         GfRect2i(GfVec2i(0, 0), kTileSize, kTileSize));
 
     // Both passes are given the default lights of the test stage.
-    f.sweepFramePass->params().renderOutputs = { HdAovTokens->depth };
+    f.prepassFramePass->params().renderOutputs = { HdAovTokens->depth };
     f.testContext->run(
         [&f, &viewMatrix, &framing]()
         {
             renderTile(*f.testContext, f.stage, f.sceneFramePass, viewMatrix, framing);
-            renderTile(*f.testContext, f.stage, f.sweepFramePass, viewMatrix, framing);
+            renderTile(*f.testContext, f.stage, f.prepassFramePass, viewMatrix, framing);
             return false; // Both passes are rendered, no more frame is needed.
         },
-        f.sweepFramePass.get());
+        f.prepassFramePass.get());
 
     // The depth-only pass publishes its depth texture without a color AOV.
-    EXPECT_TRUE(f.sweepFramePass->GetRenderTexture(HdAovTokens->depth));
-    EXPECT_EQ(f.sweepFramePass->GetRenderBuffer(HdAovTokens->color), nullptr);
+    EXPECT_TRUE(f.prepassFramePass->GetRenderTexture(HdAovTokens->depth));
+    EXPECT_EQ(f.prepassFramePass->GetRenderBuffer(HdAovTokens->color), nullptr);
 
     // The lights of a pass are authored under its identifier in the shared render index, where
     // the lighting task of every pass would sync them.
@@ -754,7 +754,7 @@ HVT_TEST(TestDepthGuideBuilder, DepthOnlyPass_RendersTheDepthAovAndAuthorsNoLigh
         return count;
     };
     EXPECT_GT(countLights(SdfPath("/sceneFramePass")), 0u); // The count does see lights.
-    EXPECT_EQ(countLights(SdfPath("/depthSweepFramePass")), 0u);
+    EXPECT_EQ(countLights(SdfPath("/depthPrepassFramePass")), 0u);
 }
 
 HVT_TEST(TestDepthGuideBuilder, Build_RejectsAPassThatIsNotDepthOnly)
@@ -800,20 +800,20 @@ HVT_TEST(TestDepthGuideBuilder, Build_RejectsACallbackThatChangesTheTileFraming)
         f.testContext->run(
             [&f, &viewMatrix, &wrongFraming]()
             {
-                renderTile(*f.testContext, f.stage, f.sweepFramePass, viewMatrix, wrongFraming);
+                renderTile(*f.testContext, f.stage, f.prepassFramePass, viewMatrix, wrongFraming);
                 return false; // The tile is rendered, no more frame is needed.
             },
-            f.sweepFramePass.get());
+            f.prepassFramePass.get());
     };
 
     hvt::DepthGuideBuilder builder(f.testContext->_backend->hgi());
     TfErrorMark mark;
-    EXPECT_FALSE(builder.Build(*f.sweepFramePass, GfVec2i(kImageWidth, kImageHeight),
+    EXPECT_FALSE(builder.Build(*f.prepassFramePass, GfVec2i(kImageWidth, kImageHeight),
         /*scale=*/4, GfVec2i(kTileSize, kTileSize), wrongFramingFn));
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
 
-    // The sweep stopped at the first tile and left no guide.
+    // The prepass stopped at the first tile and left no guide.
     EXPECT_EQ(renderedTiles, 1);
     EXPECT_FALSE(builder.GetGuide());
 }
@@ -831,21 +831,21 @@ HVT_TEST(TestDepthGuideBuilder, Build_SetsTheTileFramingBeforeTheCallback)
                                                                     hvt::TileContext const& tile)
     {
         ++renderedTiles;
-        auto const& params = f.sweepFramePass->params();
+        auto const& params = f.prepassFramePass->params();
         EXPECT_EQ(params.viewInfo.framing, tile.framing);
         EXPECT_EQ(params.renderBufferSize,
             GfVec2i(tile.framing.dataWindow.GetWidth(), tile.framing.dataWindow.GetHeight()));
         f.testContext->run(
             [&f, &viewMatrix, &tile]()
             {
-                renderTile(*f.testContext, f.stage, f.sweepFramePass, viewMatrix, tile.framing);
+                renderTile(*f.testContext, f.stage, f.prepassFramePass, viewMatrix, tile.framing);
                 return false; // The tile is rendered, no more frame is needed.
             },
-            f.sweepFramePass.get());
+            f.prepassFramePass.get());
     };
 
     hvt::DepthGuideBuilder builder(f.testContext->_backend->hgi());
-    EXPECT_TRUE(builder.Build(*f.sweepFramePass, GfVec2i(kImageWidth, kImageHeight),
+    EXPECT_TRUE(builder.Build(*f.prepassFramePass, GfVec2i(kImageWidth, kImageHeight),
         /*scale=*/4, GfVec2i(kTileSize, kTileSize), checkFramingFn));
     EXPECT_GT(renderedTiles, 1);
 }
@@ -885,9 +885,9 @@ HVT_TEST(TestDepthGuideBuilder, SetSSAODepthGuide_StoresTheGuideInEverySSAOTaskA
 
     const GfMatrix4d viewMatrix = f.ViewMatrix();
     hvt::DepthGuideBuilder builder(f.testContext->_backend->hgi());
-    hvt::DepthGuidePtr const depthGuide = builder.Build(*f.sweepFramePass, GfVec2i(200, 150),
+    hvt::DepthGuidePtr const depthGuide = builder.Build(*f.prepassFramePass, GfVec2i(200, 150),
         /*scale=*/4, GfVec2i(kTileSize, kTileSize),
-        MakeRenderTileFn(*f.testContext, f.stage, f.sweepFramePass, viewMatrix));
+        MakeRenderTileFn(*f.testContext, f.stage, f.prepassFramePass, viewMatrix));
     ASSERT_TRUE(depthGuide);
 
     EXPECT_EQ(hvt::SetSSAODepthGuide(*taskManager, depthGuide), 2u);
@@ -922,20 +922,20 @@ HVT_TEST(TestDepthGuideBuilder, BuiltGuide_OutlivesARebuildAndTheBuilder)
     Hgi* hgi                    = f.testContext->_backend->hgi();
     const GfMatrix4d viewMatrix = f.ViewMatrix();
     const auto renderTileFn =
-        MakeRenderTileFn(*f.testContext, f.stage, f.sweepFramePass, viewMatrix);
+        MakeRenderTileFn(*f.testContext, f.stage, f.prepassFramePass, viewMatrix);
 
     hvt::DepthGuidePtr firstGuide;
     std::vector<float> firstTexels;
     {
         hvt::DepthGuideBuilder builder(hgi);
-        firstGuide = builder.Build(*f.sweepFramePass, GfVec2i(kImageWidth, kImageHeight),
+        firstGuide = builder.Build(*f.prepassFramePass, GfVec2i(kImageWidth, kImageHeight),
             /*scale=*/4, GfVec2i(kTileSize, kTileSize), renderTileFn);
         ASSERT_TRUE(firstGuide);
         firstTexels = readBackFloatTexture(hgi, firstGuide->GetTexture());
 
         // A rebuild hands out a new guide, and leaves the first one untouched.
         hvt::DepthGuidePtr const secondGuide =
-            builder.Build(*f.sweepFramePass, GfVec2i(kImageWidth, kImageHeight), /*scale=*/2,
+            builder.Build(*f.prepassFramePass, GfVec2i(kImageWidth, kImageHeight), /*scale=*/2,
                 GfVec2i(kTileSize, kTileSize), renderTileFn);
         ASSERT_TRUE(secondGuide);
         EXPECT_NE(secondGuide, firstGuide);
@@ -1029,9 +1029,9 @@ HVT_TEST(TestDepthGuideBuilder, TiledWithGuide_MatchesTheUntiledRender)
         // With the guide stored in the task parameters, the tile margin only covers the
         // denoising blur.
         hvt::DepthGuideBuilder builder(context._backend->hgi());
-        hvt::DepthGuidePtr const depthGuide = builder.Build(*f.sweepFramePass,
+        hvt::DepthGuidePtr const depthGuide = builder.Build(*f.prepassFramePass,
             GfVec2i(kImageWidth, kImageHeight), scale, GfVec2i(kTileSize, kTileSize),
-            MakeRenderTileFn(context, f.stage, f.sweepFramePass, viewMatrix));
+            MakeRenderTileFn(context, f.stage, f.prepassFramePass, viewMatrix));
         ASSERT_TRUE(depthGuide);
         hvt::SetSSAODepthGuide(*taskManager, depthGuide);
 
