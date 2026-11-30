@@ -59,6 +59,7 @@ add_executable(${_TARGET}
     howTos/howTo21_UseOutlineManager.cpp
     howTos/howTo22_UseOutlineInstanceTargets.cpp
     howTos/howTo23_UseTileIterator.cpp
+    howTos/howTo24_UseTiledRenderManager.cpp
     tests/composeTaskHelpers.cpp
     tests/composeTaskHelpers.h
     tests/testComposeTask.cpp
