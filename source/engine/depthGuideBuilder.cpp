@@ -445,6 +445,12 @@ DepthGuidePtr DepthGuideBuilder::GetGuide() const
     return IsComplete() ? _guide : nullptr;
 }
 
+void DepthGuideBuilder::Reset()
+{
+    // Only releases the builder's reference: a guide handed out stays alive with its holders.
+    _ResetGuide();
+}
+
 void DepthGuideBuilder::_ResetGuide()
 {
     // Only releases the builder's reference: a guide handed out stays alive with its holders.

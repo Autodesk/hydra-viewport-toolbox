@@ -1,0 +1,80 @@
+// Copyright 2026 Autodesk, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+#pragma once
+
+#include <hvt/api.h>
+
+#include <hvt/engine/tileIterator.h>
+
+#include <cstdint>
+#include <vector>
+
+namespace HVT_NS
+{
+
+/// The result of a tiled render: a full-resolution 8-bit RGBA image, the first row being the
+/// top of the image.
+struct TiledImage
+{
+    /// The image size, in pixels.
+    PXR_NS::GfVec2i size { 0, 0 };
+    /// The pixels, size[0] * size[1] * 4 bytes, top row first.
+    std::vector<uint8_t> pixels;
+
+    /// Returns true when the image is not empty.
+    explicit operator bool() const { return !pixels.empty(); }
+};
+
+/// Composites the valid regions of rendered tiles into one full-resolution image: the margin
+/// band of each tile is skipped, the valid region lands at the tile's full-image position, and
+/// the row order of the backend's textures is handled. The orientation subtleties that took
+/// bug fixes to get right live here, once.
+class HVT_API TileCompositor
+{
+public:
+    /// Allocates the full image: imageSize[0] * imageSize[1] * 4 bytes, top row first.
+    explicit TileCompositor(PXR_NS::GfVec2i const& imageSize);
+
+    /// Composites into a client buffer of imageSize[0] * imageSize[1] * 4 bytes, top row
+    /// first, which must outlive the compositor — for clients that own the image memory.
+    TileCompositor(PXR_NS::GfVec2i const& imageSize, uint8_t* clientPixels);
+
+    /// Composites the valid region of one tile (the tile minus its margin band) at the tile's
+    /// full-image position.
+    /// \param tile The tile, from a TileIterator or the manager's tileOutput hook; the tile
+    ///        dimensions are tile.framing.dataWindow's.
+    /// \param tilePixels The tile pixels, dataWindow width * height * 4 bytes, 8-bit RGBA.
+    /// \param isTopDownRowOrder Whether the first row of tilePixels is the top of the tile
+    ///        (Metal) or the bottom (GL, Vulkan); IsTopDownTextureRowOrder reports it.
+    /// \return False, leaving the image unchanged, when the tile is rejected (a coding error
+    ///         is then posted).
+    bool CompositeTile(TileContext const& tile, uint8_t const* tilePixels, bool isTopDownRowOrder);
+
+    /// The full image size, in pixels.
+    PXR_NS::GfVec2i GetImageSize() const { return _imageSize; }
+
+    /// Returns the composited image and releases it; empty when compositing into a client
+    /// buffer (the client already holds the pixels).
+    TiledImage TakeImage();
+
+private:
+    /// The full image size, in pixels; zero until successfully constructed.
+    PXR_NS::GfVec2i _imageSize { 0, 0 };
+    /// The composited pixels, or empty when compositing into the client's buffer.
+    std::vector<uint8_t> _pixels;
+    /// The client's buffer, when compositing into it.
+    uint8_t* _clientPixels { nullptr };
+};
+
+} // namespace HVT_NS

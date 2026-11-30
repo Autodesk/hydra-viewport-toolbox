@@ -186,6 +186,12 @@ public:
     /// Returns the guide once complete (see IsComplete), or null.
     DepthGuidePtr GetGuide() const;
 
+    /// Releases the guide being built and the builder's reference to a completed one, without
+    /// touching the guides already handed out: they stay alive with their holders. The GPU
+    /// reduction resources persist. Called by TiledRenderManager at the end of a render, and
+    /// useful after abandoning a hand-driven sweep.
+    void Reset();
+
 private:
     void _ResetGuide();
     void _DestroyGpuResources();
