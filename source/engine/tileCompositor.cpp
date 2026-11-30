@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -39,9 +40,17 @@ TileCompositor::TileCompositor(GfVec2i const& imageSize)
     _imageSize        = imageSize;
     const size_t size = static_cast<size_t>(imageSize[0]) * imageSize[1] * 4;
     _pixels.assign(size, 0);
+
+    // The owning writer: one row of the packed, top-down image.
+    _writeRow = [this](int x, int y, uint8_t const* rowPixels, int width)
+    {
+        uint8_t* dst =
+            _pixels.data() + (static_cast<size_t>(y) * _imageSize[0] + x) * 4;
+        std::memcpy(dst, rowPixels, static_cast<size_t>(width) * 4);
+    };
 }
 
-TileCompositor::TileCompositor(GfVec2i const& imageSize, uint8_t* clientPixels)
+TileCompositor::TileCompositor(GfVec2i const& imageSize, WriteRowFn writeRow)
 {
     if (imageSize[0] <= 0 || imageSize[1] <= 0)
     {
@@ -49,21 +58,20 @@ TileCompositor::TileCompositor(GfVec2i const& imageSize, uint8_t* clientPixels)
             imageSize[0], imageSize[1]);
         return;
     }
-    if (!clientPixels)
+    if (!writeRow)
     {
-        TF_CODING_ERROR("TileCompositor: the client buffer must not be null.");
+        TF_CODING_ERROR("TileCompositor: the row writer must not be null.");
         return;
     }
 
-    _imageSize    = imageSize;
-    _clientPixels = clientPixels;
+    _imageSize = imageSize;
+    _writeRow  = std::move(writeRow);
 }
 
 bool TileCompositor::CompositeTile(TileContext const& tile, uint8_t const* tilePixels,
     bool isTopDownRowOrder)
 {
-    uint8_t* const image = _clientPixels ? _clientPixels : _pixels.data();
-    if (!image || !tilePixels)
+    if (!_writeRow || !tilePixels)
     {
         TF_CODING_ERROR("TileCompositor: no image or tile pixels to composite.");
         return false;
@@ -132,20 +140,17 @@ bool TileCompositor::CompositeTile(TileContext const& tile, uint8_t const* tileP
         const int srcRow = isTopDownRowOrder ? margin + row : tileH - 1 - margin - row;
         const uint8_t* src =
             tilePixels + (static_cast<size_t>(srcRow) * tileW + margin) * 4;
-        uint8_t* dst = image +
-            (static_cast<size_t>(tile.minCoordinate[1] + row) * _imageSize[0] +
-                tile.minCoordinate[0]) * 4;
 
-        std::memcpy(dst, src, static_cast<size_t>(validW) * 4);
+        _writeRow(tile.minCoordinate[0], tile.minCoordinate[1] + row, src, validW);
     }
     return true;
 }
 
 TiledImage TileCompositor::TakeImage()
 {
-    if (_clientPixels)
+    if (_pixels.empty())
     {
-        return {}; // The client already holds the pixels.
+        return {}; // A client writer already holds the pixels.
     }
 
     TiledImage image;

@@ -18,6 +18,7 @@
 #include <hvt/engine/tileIterator.h>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace HVT_NS
@@ -43,12 +44,21 @@ struct TiledImage
 class HVT_API TileCompositor
 {
 public:
-    /// Allocates the full image: imageSize[0] * imageSize[1] * 4 bytes, top row first.
+    /// Writes one row of the composited image: the row's full-image position (y = 0 being the
+    /// top of the image) and its pixels, 8-bit RGBA. The pixels are only valid during the
+    /// call. The writer owns the destination: its container, its row stride, its channel
+    /// order.
+    using WriteRowFn = std::function<void(int x, int y, uint8_t const* rowPixels, int width)>;
+
+    /// Allocates the full image: imageSize[0] * imageSize[1] * 4 bytes, 8-bit RGBA, top row
+    /// first. TakeImage returns it.
     explicit TileCompositor(PXR_NS::GfVec2i const& imageSize);
 
-    /// Composites into a client buffer of imageSize[0] * imageSize[1] * 4 bytes, top row
-    /// first, which must outlive the compositor — for clients that own the image memory.
-    TileCompositor(PXR_NS::GfVec2i const& imageSize, uint8_t* clientPixels);
+    /// Composites into an image the client writes row by row, through the given writer — for
+    /// clients whose container is not a packed RGBA8 buffer (padded rows, another channel
+    /// order, another memory model): the compositor owns the margin, placement and row-order
+    /// math, the writer owns the destination. TakeImage returns an empty image.
+    TileCompositor(PXR_NS::GfVec2i const& imageSize, WriteRowFn writeRow);
 
     /// Composites the valid region of one tile (the tile minus its margin band) at the tile's
     /// full-image position.
@@ -64,17 +74,17 @@ public:
     /// The full image size, in pixels.
     PXR_NS::GfVec2i GetImageSize() const { return _imageSize; }
 
-    /// Returns the composited image and releases it; empty when compositing into a client
-    /// buffer (the client already holds the pixels).
+    /// Returns the composited image and releases it; empty when compositing through a client
+    /// writer (the client already holds the pixels).
     TiledImage TakeImage();
 
 private:
     /// The full image size, in pixels; zero until successfully constructed.
     PXR_NS::GfVec2i _imageSize { 0, 0 };
-    /// The composited pixels, or empty when compositing into the client's buffer.
+    /// The composited pixels, or empty when compositing through a client writer.
     std::vector<uint8_t> _pixels;
-    /// The client's buffer, when compositing into it.
-    uint8_t* _clientPixels { nullptr };
+    /// Writes one row of the image: into _pixels, or the client's writer.
+    WriteRowFn _writeRow;
 };
 
 } // namespace HVT_NS
