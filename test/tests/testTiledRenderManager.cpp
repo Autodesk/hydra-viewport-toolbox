@@ -48,8 +48,6 @@
 #include <pxr/base/vt/value.h>
 #include <pxr/imaging/cameraUtil/conformWindow.h>
 #include <pxr/imaging/cameraUtil/framing.h>
-#include <pxr/imaging/hd/changeTracker.h>
-#include <pxr/imaging/hd/task.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hdx/tokens.h>
 #include <pxr/imaging/hgi/hgi.h>
@@ -84,28 +82,6 @@ constexpr float kSampleRadius = 2.0f;
 
 // The blur amount of the blur test.
 constexpr float kBlurAmount = 8.0f;
-
-// A minimal task reporting, through the ScreenSpaceKernelEffect interface, the margin held
-// by its parameters i.e., an int value.
-class FakeEffectTask : public HdTask, public hvt::ScreenSpaceKernelEffect
-{
-public:
-    FakeEffectTask(HdSceneDelegate* /* delegate */, SdfPath const& uid) : HdTask(uid) {}
-
-    void Sync(
-        HdSceneDelegate* /* delegate */, HdTaskContext* /* ctx */, HdDirtyBits* dirtyBits) override
-    {
-        *dirtyBits = HdChangeTracker::Clean;
-    }
-    void Prepare(HdTaskContext* /* ctx */, HdRenderIndex* /* renderIndex */) override {}
-    void Execute(HdTaskContext* /* ctx */) override {}
-
-    int ComputeRequiredMargin(hvt::ScreenSpaceKernelEffect::MarginContext const& /* context */,
-        VtValue const& params) const override
-    {
-        return params.IsHolding<int>() ? params.UncheckedGet<int>() : 0;
-    }
-};
 
 // A test context, a stage and a Storm frame pass rendering it.
 struct TiledRenderFixture
@@ -617,28 +593,6 @@ HVT_TEST(TestTiledRenderManager, Render_NonPositiveSettingsFallBackToTheirDefaul
 // Planning
 // ===========================================================================
 
-HVT_TEST(TestTiledRenderManager, Planning_UsesTheCommittedEffectParameters)
-{
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    // A fake effect whose stored margin is 3 and whose commit function sets it to 10,
-    // idempotently: the layout must see the committed value.
-    auto fnCommit = [](hvt::TaskManager::GetTaskValueFn const& /* fnGetValue */,
-                        hvt::TaskManager::SetTaskValueFn const& fnSetValue)
-    { fnSetValue(HdTokens->params, VtValue(10)); };
-    f.sceneFramePass->GetTaskManager()->AddTask<FakeEffectTask>(
-        TfToken("effect"), 3, fnCommit);
-
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-
-    ASSERT_TRUE(result);
-    EXPECT_EQ(result.layout.margin, 10);
-}
-
 HVT_TEST(TestTiledRenderManager, Planning_WorldExtentShrinksTheSSAOMargin)
 {
     TiledRenderFixture f;
@@ -734,6 +688,65 @@ HVT_TEST(TestTiledRenderManager, PrepassDecision_SkipsThePrepassWithoutALiveSSAO
     ASSERT_TRUE(result);
     EXPECT_EQ(prepassTileCount, 0u);
     EXPECT_TRUE(mark.IsClean());
+}
+
+HVT_TEST(TestTiledRenderManager, PrepassDecision_SeesTheCommittedEffectParameters)
+{
+    TiledRenderFixture f;
+    f.OpenScene();
+    ASSERT_TRUE(f.IsOpen());
+    const GfMatrix4d viewMatrix = f.ViewMatrix();
+
+    // An SSAO task whose stored parameters hold the effect disabled, enabled only by its
+    // commit function: Render flushes the commit functions before deciding the prepass, so
+    // the decision must see the enabled effect and build the guide. Without the flush, it
+    // would read the stored parameters and silently skip the prepass — the layout would be
+    // computed either way, so only the prepass count tells the two apart.
+    hvt::FramePass* const passPtr = f.sceneFramePass.get();
+    auto fnCommit = [passPtr](hvt::TaskManager::GetTaskValueFn const& fnGetValue,
+                        hvt::TaskManager::SetTaskValueFn const& fnSetValue)
+    {
+        const VtValue value        = fnGetValue(HdTokens->params);
+        hvt::SSAOTaskParams params = value.Get<hvt::SSAOTaskParams>();
+        params.ao.isEnabled        = true;
+
+        auto renderParams                = passPtr->params().renderParams;
+        params.view.cameraID             = renderParams.camera;
+        params.view.framing              = renderParams.framing;
+        params.view.overrideWindowPolicy = renderParams.overrideWindowPolicy;
+
+        fnSetValue(HdTokens->params, VtValue(params));
+    };
+
+    hvt::SSAOTaskParams initialParams;
+    initialParams.ao.isEnabled        = false;
+    initialParams.ao.isDenoiseEnabled = true;
+    initialParams.ao.amount           = 2.0f;
+    initialParams.ao.sampleRadius     = kSampleRadius;
+
+    const SdfPath colorCorrectionTask = f.sceneFramePass->GetTaskManager()->GetTaskPath(
+        HdxPrimitiveTokens->colorCorrectionTask);
+    f.sceneFramePass->GetTaskManager()->AddTask<hvt::SSAOTask>(hvt::SSAOTask::GetToken(),
+        initialParams, fnCommit, colorCorrectionTask,
+        hvt::TaskManager::InsertionOrder::insertBefore);
+
+    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
+        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
+
+    // The prepass hook, wrapped to count its invocations: the count says the decision saw
+    // the committed, enabled parameters.
+    unsigned int prepassTileCount = 0;
+    hvt::TiledRenderManager::RenderTileFn const prepassHook = flow.hooks.renderDepthPrepassTile;
+    flow.hooks.renderDepthPrepassTile =
+        [&prepassTileCount, &prepassHook](hvt::TiledRenderManager::TileRenderRequest const& request)
+    {
+        ++prepassTileCount;
+        return prepassHook(request);
+    };
+
+    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
+    ASSERT_TRUE(result);
+    EXPECT_GT(prepassTileCount, 0u);
 }
 
 HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryExit)
@@ -942,9 +955,14 @@ HVT_TEST(TestTiledRenderManager, HookEquivalence_HandWrittenHooksMatchTheRendere
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
 
-    // A hand-written shaded hook, the contract a client like Revit/ARG implements: apply the
-    // tile to the pass, render, return the texture.
-    auto handWrittenHook =
+    AddSSAOTask(f.sceneFramePass, kSampleRadius);
+
+    TiledRenderFlow handWritten(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
+        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
+
+    // Hand-written hooks, the full contract a client like Revit/ARG implements over its own
+    // passes. The shaded hook applies the tile to the pass, renders, and returns the texture.
+    auto handWrittenShaded =
         [&f](hvt::TiledRenderManager::TileRenderRequest const& request) -> HgiTextureHandle
     {
         const hvt::TileContext& tile = request.tile;
@@ -956,45 +974,19 @@ HVT_TEST(TestTiledRenderManager, HookEquivalence_HandWrittenHooksMatchTheRendere
         return f.sceneFramePass->GetRenderTexture(HdAovTokens->color);
     };
 
-    TiledRenderFlow handWritten(
-        f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    handWritten.hooks.renderShadedTile = handWrittenHook;
-    const hvt::TiledRenderManager::RenderResult handWrittenResult = handWritten.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(handWrittenResult);
-
-    TiledRenderFlow renderer(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    const hvt::TiledRenderManager::RenderResult rendererResult = renderer.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(rendererResult);
-
-    // The manager treats every client the same way: hand-written hooks over the pass produce
-    // the same pixels as HVT's own frame-pass hooks.
-    ExpectIdentical(handWrittenResult.image.pixels, rendererResult.image.pixels);
-}
-
-HVT_TEST(TestTiledRenderManager, HookDrivenPrepass_MatchesMakeDepthPrepassTileHook)
-{
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    AddSSAOTask(f.sceneFramePass, kSampleRadius);
-
-    TiledRenderFlow handWritten(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
-
-    // A hand-written prepass hook over the fixture's depth-only pass: the full contract of
-    // FramePassTileRenderer, which a client with depth-writing tasks implements — including
-    // the free-camera guard, without which the prepass can render through the shaded pass's
-    // stale camera. The planning view comes from the request, per call.
+    // The prepass hook drives a depth-only pass — the full contract of
+    // FramePassTileRenderer::MakeDepthPrepassTileHook, which a client with depth-writing
+    // tasks implements — including the free-camera guard, without which the prepass can
+    // render through the shaded pass's stale camera. The planning view comes from the
+    // request, per call.
     auto handWrittenPrepass = [&f](hvt::TiledRenderManager::TileRenderRequest const& request)
         -> HgiTextureHandle
     {
         const hvt::TileContext& tile = request.tile;
         const auto& view              = *request.view;
 
-        auto& params            = f.PrepassFramePass()->params();
-        auto const& shaded       = f.sceneFramePass->params();
+        auto& params       = f.PrepassFramePass()->params();
+        auto const& shaded = f.sceneFramePass->params();
         params.viewInfo.viewMatrix       = view.viewMatrix;
         params.viewInfo.projectionMatrix = view.projectionMatrix;
         params.viewInfo.isOrtho          = shaded.viewInfo.isOrtho;
@@ -1019,8 +1011,10 @@ HVT_TEST(TestTiledRenderManager, HookDrivenPrepass_MatchesMakeDepthPrepassTileHo
         return f.PrepassFramePass()->GetRenderTexture(HdAovTokens->depth);
     };
 
+    handWritten.hooks.renderShadedTile       = handWrittenShaded;
     handWritten.hooks.renderDepthPrepassTile = handWrittenPrepass;
-    const hvt::TiledRenderManager::RenderResult handWrittenResult = handWritten.Run(f, f.sceneFramePass);
+    const hvt::TiledRenderManager::RenderResult handWrittenResult =
+        handWritten.Run(f, f.sceneFramePass);
     ASSERT_TRUE(handWrittenResult);
 
     TiledRenderFlow renderer(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
@@ -1028,7 +1022,9 @@ HVT_TEST(TestTiledRenderManager, HookDrivenPrepass_MatchesMakeDepthPrepassTileHo
     const hvt::TiledRenderManager::RenderResult rendererResult = renderer.Run(f, f.sceneFramePass);
     ASSERT_TRUE(rendererResult);
 
-    // The same prepass inputs produce the same guide, so the same image.
+    // The manager treats every client the same way: hand-written hooks over the passes
+    // produce the same pixels as HVT's own frame-pass hooks — the same guide, so the same
+    // image.
     ExpectIdentical(handWrittenResult.image.pixels, rendererResult.image.pixels);
 }
 

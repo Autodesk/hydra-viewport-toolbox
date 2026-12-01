@@ -19,7 +19,6 @@
 // glew.h has to be included first, through TestContextCreator.h.
 #include <RenderingFramework/TestContextCreator.h>
 
-#include <RenderingFramework/GpuImageCapture.h>
 #include <RenderingFramework/TestFlags.h>
 
 #include <hvt/engine/depthGuideBuilder.h>
@@ -27,7 +26,6 @@
 #include <hvt/engine/taskCreationHelpers.h>
 #include <hvt/engine/taskManager.h>
 #include <hvt/engine/tileIterator.h>
-#include <hvt/engine/tileLayout.h>
 #include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/depthGuide.h>
@@ -260,75 +258,6 @@ std::vector<float> minReduce(
         }
     }
     return guide;
-}
-
-// Flips the rows of an 8-bit RGBA image, so the first row is the top of the image.
-std::vector<uint8_t> flipRows(std::vector<uint8_t> const& image, int width, int height)
-{
-    std::vector<uint8_t> flipped(image.size());
-    for (int row = 0; row < height; ++row)
-    {
-        std::memcpy(flipped.data() + static_cast<size_t>(row) * width * 4,
-            image.data() + static_cast<size_t>(height - 1 - row) * width * 4,
-            static_cast<size_t>(width) * 4);
-    }
-    return flipped;
-}
-
-// Renders the tiles of the iterator and composites their valid regions into a single image, the
-// first row being the top (the composite math of howTo23).
-std::vector<uint8_t> renderAndCompositeTiles(TestHelpers::TestContext& context,
-    TestHelpers::TestStage& stage, hvt::FramePassPtr const& sceneFramePass,
-    hvt::TileIterator& tileIterator, GfMatrix4d const& viewMatrix, int imageWidth, int imageHeight)
-{
-    const GfVec2i tileSize = tileIterator.GetTileSize();
-    const int tileW        = tileSize[0];
-    const int tileH        = tileSize[1];
-    const int margin       = tileIterator.GetTileMargin();
-
-    // The composited image: 8-bit RGBA pixels, the first row being the top of the image.
-    std::vector<uint8_t> fullImage(static_cast<size_t>(imageWidth) * imageHeight * 4, 0);
-
-    // Reads the tiles back in the row order of the backend.
-    GpuImageCapture gpuCapture;
-    gpuCapture.flipVertically(context._backend->imageCapture().flipVertically());
-
-    hvt::TileContext tileContext;
-    auto render = [&]()
-    {
-        renderTile(context, stage, sceneFramePass, viewMatrix, tileContext.framing);
-
-        gpuCapture.capture(sceneFramePass.get(), context._backend->hgi(), tileW, tileH);
-        const std::vector<uint8_t> tilePixels = gpuCapture.rgba8Data();
-
-        // Extracts the valid region of the tile (i.e., the tile minus its margin band).
-        const int validW = tileContext.maxCoordinate[0] - tileContext.minCoordinate[0];
-        const int validH = tileContext.maxCoordinate[1] - tileContext.minCoordinate[1];
-
-        for (int row = 0; row < validH; ++row)
-        {
-            const int tileRow = margin + row;
-            const size_t srcRow =
-                static_cast<size_t>(gpuCapture.flipVertically() ? tileH - 1 - tileRow : tileRow);
-            const size_t dstRow = static_cast<size_t>(tileContext.minCoordinate[1] + row);
-
-            const uint8_t* src = tilePixels.data() + (srcRow * tileW + margin) * 4;
-            uint8_t* dst =
-                fullImage.data() + (dstRow * imageWidth + tileContext.minCoordinate[0]) * 4;
-
-            std::memcpy(dst, src, static_cast<size_t>(validW) * 4);
-        }
-
-        return false; // The tile is composited, no more frame is needed.
-    };
-
-    while (!tileIterator.IsDone())
-    {
-        tileContext = tileIterator.Next();
-        context.run(render, sceneFramePass.get());
-    }
-
-    return fullImage;
 }
 
 } // namespace
@@ -946,144 +875,4 @@ HVT_TEST(TestDepthGuideBuilder, BuiltGuide_OutlivesARebuildAndTheBuilder)
     ASSERT_TRUE(firstGuide->GetTexture());
     EXPECT_EQ(firstGuide->GetScale(), 4);
     EXPECT_EQ(readBackFloatTexture(hgi, firstGuide->GetTexture()), firstTexels);
-}
-
-// ===========================================================================
-// End to end: a tiled render with the guide matches the untiled one
-// ===========================================================================
-
-HVT_TEST(TestDepthGuideBuilder, TiledWithGuide_MatchesTheUntiledRender)
-{
-    // The SSAO parameters: a strong effect, so a guide error shows in the comparison.
-    static constexpr float kSampleRadius = 10.f;
-    static constexpr float kAmount       = 2.0f;
-
-    SceneFixture f(kTileSize);
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-
-    auto& context               = *f.testContext;
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    hvt::TaskManagerPtr const& taskManager = f.sceneFramePass->GetTaskManager();
-
-    // Adds the SSAO task, as the how-to does: the commit function only sets the view, so the
-    // guide stored by SetSSAODepthGuide is kept.
-    {
-        auto fnCommit = [&sceneFramePass = f.sceneFramePass](
-                            hvt::TaskManager::GetTaskValueFn const& fnGetValue,
-                            hvt::TaskManager::SetTaskValueFn const& fnSetValue)
-        {
-            const VtValue value        = fnGetValue(HdTokens->params);
-            hvt::SSAOTaskParams params = value.Get<hvt::SSAOTaskParams>();
-
-            auto renderParams                = sceneFramePass->params().renderParams;
-            params.view.cameraID             = renderParams.camera;
-            params.view.framing              = renderParams.framing;
-            params.view.overrideWindowPolicy = renderParams.overrideWindowPolicy;
-
-            fnSetValue(HdTokens->params, VtValue(params));
-        };
-
-        const SdfPath colorCorrectionTask =
-            taskManager->GetTaskPath(HdxPrimitiveTokens->colorCorrectionTask);
-
-        hvt::SSAOTaskParams initialParams;
-        initialParams.ao.isEnabled    = true;
-        initialParams.ao.amount       = kAmount;
-        initialParams.ao.sampleRadius = kSampleRadius;
-
-        taskManager->AddTask<hvt::SSAOTask>(hvt::SSAOTask::GetToken(), initialParams, fnCommit,
-            colorCorrectionTask, hvt::TaskManager::InsertionOrder::insertBefore);
-    }
-
-    // The untiled reference: the whole image in a single buffer.
-    std::vector<uint8_t> untiledImage;
-    {
-        SetRenderParams(f.sceneFramePass, context, f.stage, viewMatrix,
-            GfVec2i(kImageWidth, kImageHeight),
-            CameraUtilFraming(GfRange2f(GfVec2f(0.f, 0.f), GfVec2f(kImageWidth, kImageHeight)),
-                GfRect2i(GfVec2i(0, 0), kImageWidth, kImageHeight)));
-        context.run(
-            [&f]()
-            {
-                f.sceneFramePass->Render();
-                return false; // The image is rendered, no more frame is needed.
-            },
-            f.sceneFramePass.get());
-        context._backend->waitForGPUIdle();
-
-        GpuImageCapture gpuCapture;
-        gpuCapture.flipVertically(context._backend->imageCapture().flipVertically());
-        gpuCapture.capture(
-            f.sceneFramePass.get(), context._backend->hgi(), kImageWidth, kImageHeight);
-        untiledImage = gpuCapture.rgba8Data();
-        if (gpuCapture.flipVertically())
-        {
-            untiledImage = flipRows(untiledImage, kImageWidth, kImageHeight);
-        }
-    }
-
-    for (const int scale : { 1, 4 })
-    {
-        // With the guide stored in the task parameters, the tile margin only covers the
-        // denoising blur.
-        hvt::DepthGuideBuilder builder(context._backend->hgi());
-        hvt::DepthGuidePtr const depthGuide = builder.Build(*f.prepassFramePass,
-            GfVec2i(kImageWidth, kImageHeight), scale, GfVec2i(kTileSize, kTileSize),
-            MakeRenderTileFn(context, f.stage, f.prepassFramePass, viewMatrix));
-        ASSERT_TRUE(depthGuide);
-        hvt::SetSSAODepthGuide(*taskManager, depthGuide);
-
-        hvt::ScreenSpaceKernelEffect::MarginContext viewContext;
-        viewContext.imageResolution  = GfVec2i(kImageWidth, kImageHeight);
-        viewContext.projectionMatrix = f.stage.projectionMatrix();
-        viewContext.viewMatrix       = viewMatrix;
-
-        hvt::TileIterator tileIterator;
-        const hvt::TileLayout tileLayout = hvt::ComputeTileLayout(
-            *taskManager, GfVec2i(kTileSize, kTileSize), hvt::TileIterator::kMaxTileSize,
-            viewContext);
-        ASSERT_TRUE(tileIterator.Initialize(
-            viewContext.imageResolution, tileLayout.margin, tileLayout.tileSize));
-        ASSERT_EQ(tileIterator.GetTileMargin(), 8);
-
-        const std::vector<uint8_t> tiledImage = renderAndCompositeTiles(context, f.stage,
-            f.sceneFramePass, tileIterator, viewMatrix, kImageWidth, kImageHeight);
-
-        ASSERT_EQ(tiledImage.size(), untiledImage.size());
-
-        // The tiled render matches the untiled one up to the rasterization noise of the
-        // framing-scaled projection: a tile buffer and the single buffer round the projection
-        // differently, so at a handful of silhouette pixels the depth flips by one
-        // quantization step, which the SSAO normal reconstruction amplifies into a small
-        // color difference (measured: a mean difference of ~0.05 and ~0.1% of pixels above
-        // 8/255, at both scales). A real defect e.g. a seam, a misplaced tile or a wrong
-        // guide shows as diff bands along the tile borders, orders of magnitude above these
-        // bounds.
-        double diffSum        = 0.0;
-        size_t diffPixelCount = 0;
-        for (size_t i = 0; i < tiledImage.size(); i += 4)
-        {
-            int maxDiff = 0;
-            for (int channel = 0; channel < 4; ++channel)
-            {
-                maxDiff = std::max(maxDiff,
-                    std::abs(static_cast<int>(tiledImage[i + channel]) -
-                        static_cast<int>(untiledImage[i + channel])));
-            }
-            diffSum += maxDiff;
-            if (maxDiff > 8)
-            {
-                ++diffPixelCount;
-            }
-        }
-        const size_t pixelCount = tiledImage.size() / 4;
-        const double meanDiff   = diffSum / static_cast<double>(pixelCount);
-        const double diffFraction =
-            static_cast<double>(diffPixelCount) / static_cast<double>(pixelCount);
-        EXPECT_LE(meanDiff, 0.25) << "scale " << scale;
-        EXPECT_LE(diffFraction, 0.005) << "scale " << scale << ": " << diffPixelCount << " of "
-                                       << pixelCount << " pixels differ by more than 8/255";
-    }
 }

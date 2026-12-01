@@ -271,7 +271,7 @@ integration.
 | `testTileIterator.cpp` | The tiling math: partial edge tiles, margins, the row-by-row visit order. |
 | `testDepthGuideBuilder.cpp` | The prepass margin values, guide-texel ownership (each written exactly once), GPU vs CPU reduction parity, the framing contract, no color buffer, `Reset`. |
 | `testTileCompositor.cpp` | Owning vs writer parity, the margin skip, the per-row flip, bounds rejection, compositing after `TakeImage`, copy and move independence. |
-| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (plain, blur, SSAO + guide, orthographic), planning from committed parameters, non-positive settings fallback, the prepass decision, the guide lifetime on every exit path, cancellation mid-prepass and mid-tiles, failure reasons, hand-written hooks matching `FramePassTileRenderer`'s, the free-camera prepass, pass hygiene. |
+| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (plain, blur, SSAO + guide, orthographic), planning (the world extent shrinks the margin, `MakeMarginContext` from the pass params), non-positive settings fallback, the prepass decision (skipped without a live consumer, run for commit-set parameters), the guide lifetime on every exit path, cancellation mid-prepass and mid-tiles, failure reasons, hand-written hooks matching `FramePassTileRenderer`'s, the free-camera prepass, pass hygiene. |
 
 ## How-tos
 
