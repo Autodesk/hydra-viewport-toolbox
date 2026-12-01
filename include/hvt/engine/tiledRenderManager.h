@@ -89,21 +89,7 @@ public:
     {
         Completed, ///< Every tile was rendered and composited (or handed to tileOutput).
         Cancelled, ///< A progress hook stopped the render; any handed-over tiles must be discarded.
-        Failed     ///< A failure; the reason and a message say which.
-    };
-
-    /// Why a render failed; None for the other statuses.
-    enum class FailureReason
-    {
-        None,
-        InvalidSettings,
-        MissingShadedHook,
-        MissingDepthPrepassHook,
-        RenderReturnedNoTexture,
-        TextureMismatch,
-        UnsupportedTextureFormat,
-        DepthPrepassFailed,
-        LayoutInvalid
+        Failed     ///< A failure; a message says which.
     };
 
     /// The result of Render.
@@ -114,8 +100,6 @@ public:
         TiledImage image;
         /// What happened.
         Status status { Status::Failed };
-        /// Why a failed render failed; None for the other statuses.
-        FailureReason reason { FailureReason::None };
         /// A short message describing a failure; empty for the other statuses. The matching
         /// coding error carries the same detail.
         std::string message;
@@ -126,22 +110,12 @@ public:
         explicit operator bool() const { return status == Status::Completed; }
     };
 
-    /// The phase a tile is rendered in.
-    enum class Phase
-    {
-        DepthPrepass, ///< The depth-only tiles that fill the depth guide.
-        Tiles         ///< Shaded tiles.
-    };
-
-    /// The input of the render hooks: the tile to render, the phase it belongs to, and the
-    /// planning view (never null). A struct, so new fields can be added without breaking hook
-    /// implementations.
+    /// The input of the render hooks: the tile to render and the planning view (never null).
+    /// A struct, so new fields can be added without breaking hook implementations.
     struct TileRenderRequest
     {
         /// The tile to render, with its full-image position and framing.
         TileContext tile;
-        /// The phase the tile belongs to.
-        Phase phase { Phase::Tiles };
         /// The planning view of the render, given per call — a hook never captures a stale
         /// view. Never null.
         ScreenSpaceKernelEffect::MarginContext const* view { nullptr };
@@ -207,9 +181,10 @@ public:
         TileContext const& tile, uint8_t const* tilePixels, bool isTopDownRowOrder)>;
 
     /// Optional hook called after each prepass tile is reduced and each shaded tile is output
-    /// or composited. Return false to cancel the render — mid-prepass included; Render then
-    /// clears the guide and returns Status::Cancelled.
-    using ProgressFn = std::function<bool(Phase phase, unsigned int index, unsigned int count)>;
+    /// or composited. The index and count are of the phase being run; the count restarts for
+    /// the shaded tiles. Return false to cancel the render — mid-prepass included; Render
+    /// then clears the guide and returns Status::Cancelled.
+    using ProgressFn = std::function<bool(unsigned int index, unsigned int count)>;
 
     /// The hooks of one tiled render; the render hooks are the only rendering the manager
     /// ever sees.

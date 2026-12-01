@@ -779,9 +779,18 @@ HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryEx
     EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
 
     // Cancelled at the first shaded tile — after the guide was wired: the exit guard must
-    // clear it from the parameters.
-    flow.hooks.progress = [](hvt::TiledRenderManager::Phase phase, unsigned int index, unsigned)
-    { return !(phase == hvt::TiledRenderManager::Phase::Tiles && index >= 1); };
+    // clear it from the parameters. The shaded hook counts, so the progress hook cancels
+    // right after the first shaded tile.
+    unsigned int shadedTileCount = 0;
+    hvt::TiledRenderManager::RenderTileFn const shadedHook = flow.hooks.renderShadedTile;
+    flow.hooks.renderShadedTile =
+        [&shadedTileCount, &shadedHook](hvt::TiledRenderManager::TileRenderRequest const& request)
+    {
+        ++shadedTileCount;
+        return shadedHook(request);
+    };
+    flow.hooks.progress = [&shadedTileCount](unsigned int, unsigned int)
+    { return shadedTileCount == 0; };
     result = flow.Run(f, f.sceneFramePass);
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
     EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
@@ -794,9 +803,7 @@ HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryEx
     TfErrorMark mark;
     result = flow.Run(f, f.sceneFramePass);
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_EQ(result.reason,
-        hvt::TiledRenderManager::FailureReason::RenderReturnedNoTexture);
-    EXPECT_FALSE(result.message.empty());
+    EXPECT_NE(result.message.find("no texture"), std::string::npos);
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
     EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
@@ -809,8 +816,7 @@ HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryEx
     { return {}; };
     result = flow.Run(f, f.sceneFramePass);
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_EQ(result.reason,
-        hvt::TiledRenderManager::FailureReason::RenderReturnedNoTexture);
+    EXPECT_NE(result.message.find("no texture"), std::string::npos);
     EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
 }
 
@@ -851,7 +857,7 @@ HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
             ++shadedTileCount;
             return shadedHook(request);
         };
-        flow.hooks.progress = [](hvt::TiledRenderManager::Phase, unsigned int, unsigned int)
+        flow.hooks.progress = [](unsigned int, unsigned int)
         { return false; };
 
         const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
@@ -868,8 +874,8 @@ HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
         unsigned int receivedTileCount = 0;
         flow.hooks.tileOutput = [&receivedTileCount](hvt::TileContext const&, uint8_t const*, bool)
         { ++receivedTileCount; };
-        flow.hooks.progress = [](hvt::TiledRenderManager::Phase phase, unsigned int index, unsigned)
-        { return !(phase == hvt::TiledRenderManager::Phase::Tiles && index >= 1); };
+        flow.hooks.progress = [&receivedTileCount](unsigned int, unsigned int)
+        { return receivedTileCount == 0; };
 
         const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
         EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
@@ -902,8 +908,7 @@ HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
     TfErrorMark mark;
     hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_EQ(result.reason, hvt::TiledRenderManager::FailureReason::InvalidSettings);
-    EXPECT_FALSE(result.message.empty());
+    EXPECT_NE(result.message.find("image size"), std::string::npos);
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
 
@@ -913,7 +918,7 @@ HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
     flow.hooks.renderShadedTile = nullptr;
     result = flow.Run(f, f.sceneFramePass);
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_EQ(result.reason, hvt::TiledRenderManager::FailureReason::MissingShadedHook);
+    EXPECT_NE(result.message.find("renderShadedTile"), std::string::npos);
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
 
@@ -924,7 +929,7 @@ HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
     flow.hooks.renderDepthPrepassTile = nullptr;
     result = flow.Run(f, f.sceneFramePass);
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_EQ(result.reason, hvt::TiledRenderManager::FailureReason::MissingDepthPrepassHook);
+    EXPECT_NE(result.message.find("renderDepthPrepassTile"), std::string::npos);
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
 
@@ -938,7 +943,7 @@ HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
         },
         f.sceneFramePass.get());
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_EQ(result.reason, hvt::TiledRenderManager::FailureReason::InvalidSettings);
+    EXPECT_NE(result.message.find("Hgi"), std::string::npos);
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
 }
@@ -1113,15 +1118,13 @@ HVT_TEST(TestTiledRenderManager, PassHygiene_RestoresThePassAfterEveryTile)
     const CameraUtilFraming clientFraming = f.sceneFramePass->params().viewInfo.framing;
 
     unsigned int tilesProgressCount = 0;
-    flow.hooks.progress = [&](hvt::TiledRenderManager::Phase phase, unsigned int, unsigned int)
+    flow.hooks.progress = [&](unsigned int, unsigned int)
     {
-        if (phase == hvt::TiledRenderManager::Phase::Tiles)
-        {
-            // Mid-render, between two tiles: the pass already holds the client's values again.
-            ++tilesProgressCount;
-            EXPECT_EQ(f.sceneFramePass->params().renderBufferSize, clientBufferSize);
-            EXPECT_EQ(f.sceneFramePass->params().viewInfo.framing, clientFraming);
-        }
+        // Mid-render, between two tiles: the pass already holds the client's values again.
+        // This flow builds no guide, so every progress call follows a shaded tile.
+        ++tilesProgressCount;
+        EXPECT_EQ(f.sceneFramePass->params().renderBufferSize, clientBufferSize);
+        EXPECT_EQ(f.sceneFramePass->params().viewInfo.framing, clientFraming);
         return true;
     };
 

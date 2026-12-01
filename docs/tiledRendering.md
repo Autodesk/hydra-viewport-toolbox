@@ -144,10 +144,8 @@ rendering from a scene camera builds the `MarginContext` itself.
 
 ### Failures
 
-`Status::Failed` carries a `FailureReason` (`InvalidSettings`, `MissingShadedHook`,
-`MissingDepthPrepassHook`, `RenderReturnedNoTexture`, `TextureMismatch`,
-`UnsupportedTextureFormat`, `DepthPrepassFailed`, `LayoutInvalid`) and a short message; the
-matching coding error carries the same detail.
+`Status::Failed` carries a short message saying what failed; the matching coding error
+carries the same detail.
 
 ---
 

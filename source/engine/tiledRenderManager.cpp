@@ -107,15 +107,15 @@ bool ConvertToRGBA8(std::vector<uint8_t> const& src, size_t pixelCount, HgiForma
 
 // Reads one tile's texture back as 8-bit RGBA, in the row order of the backend's textures.
 // The raw texture bytes land in src, the converted pixels in tilePixels; both are reused
-// across tiles by the caller. The failure reason says why a false came back.
-bool ReadBackTile(Hgi* hgi, HgiTextureHandle const& texture, TileContext const& tile,
-    std::vector<uint8_t>& src, std::vector<uint8_t>& tilePixels,
-    TiledRenderManager::FailureReason* reason)
+// across tiles by the caller. Returns null on success, else the failure message; the
+// matching coding error is posted here.
+char const* ReadBackTile(Hgi* hgi, HgiTextureHandle const& texture, TileContext const& tile,
+    std::vector<uint8_t>& src, std::vector<uint8_t>& tilePixels)
 {
     if (!texture)
     {
-        *reason = TiledRenderManager::FailureReason::RenderReturnedNoTexture;
-        return false;
+        TF_CODING_ERROR("TiledRenderManager: the render returned no texture.");
+        return "the render returned no texture";
     }
 
     const GfVec2i bufferSize(tile.framing.dataWindow.GetWidth(),
@@ -127,8 +127,7 @@ bool ReadBackTile(Hgi* hgi, HgiTextureHandle const& texture, TileContext const& 
             "TiledRenderManager: the rendered texture (%d, %d) does not match the tile "
             "framing data window (%d, %d).",
             desc.dimensions[0], desc.dimensions[1], bufferSize[0], bufferSize[1]);
-        *reason = TiledRenderManager::FailureReason::TextureMismatch;
-        return false;
+        return "a returned texture does not match its tile";
     }
 
     // Reject the unsupported formats before the read-back runs.
@@ -141,8 +140,7 @@ bool ReadBackTile(Hgi* hgi, HgiTextureHandle const& texture, TileContext const& 
     default:
         TF_CODING_ERROR("TiledRenderManager: the render texture format is not supported by "
                         "the tiled read-back.");
-        *reason = TiledRenderManager::FailureReason::UnsupportedTextureFormat;
-        return false;
+        return "a returned texture's format is unsupported";
     }
 
     const size_t pixelCount = static_cast<size_t>(bufferSize[0]) * bufferSize[1];
@@ -164,10 +162,9 @@ bool ReadBackTile(Hgi* hgi, HgiTextureHandle const& texture, TileContext const& 
     if (!ConvertToRGBA8(src, pixelCount, desc.format, tilePixels))
     {
         // ConvertToRGBA8 only fails on the formats rejected above.
-        *reason = TiledRenderManager::FailureReason::UnsupportedTextureFormat;
-        return false;
+        return "a returned texture's format is unsupported";
     }
-    return true;
+    return nullptr;
 }
 
 // True when an enabled SSAO task with ao.isEnabled would consume a depth guide.
@@ -240,10 +237,9 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
     RenderResult result;
 
     // A local helper to fail: posts nothing by itself, the callers post the coding error.
-    auto fail = [&result](FailureReason reason, std::string message)
+    auto fail = [&result](std::string message)
     {
         result.status  = Status::Failed;
-        result.reason  = reason;
         result.message = std::move(message);
         return result;
     };
@@ -251,20 +247,19 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
     if (!_taskManager || !_hgi || !_builder)
     {
         TF_CODING_ERROR("TiledRenderManager: no task manager or Hgi instance.");
-        return fail(FailureReason::InvalidSettings, "no task manager or Hgi instance");
+        return fail("no task manager or Hgi instance");
     }
     if (settings.imageSize[0] <= 0 || settings.imageSize[1] <= 0)
     {
         TF_CODING_ERROR("TiledRenderManager: the image size (%d, %d) must be positive.",
             settings.imageSize[0], settings.imageSize[1]);
-        return fail(FailureReason::InvalidSettings, "the image size must be positive");
+        return fail("the image size must be positive");
     }
     if (settings.view.imageResolution != settings.imageSize)
     {
         TF_CODING_ERROR("TiledRenderManager: settings.view's imageResolution must equal "
                         "settings.imageSize.");
-        return fail(FailureReason::InvalidSettings,
-            "settings.view's imageResolution must equal settings.imageSize");
+        return fail("settings.view's imageResolution must equal settings.imageSize");
     }
     // A non-positive maximum tile size falls back to the TileIterator class default, and a
     // non-positive tile size hint to the Settings default — the same fallback TileIterator
@@ -280,7 +275,7 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         TF_CODING_ERROR("TiledRenderManager: the renderShadedTile hook is required — the "
                         "manager never drives a frame pass; FramePassTileRenderer provides "
                         "one for a plain frame pass.");
-        return fail(FailureReason::MissingShadedHook, "the renderShadedTile hook is required");
+        return fail("the renderShadedTile hook is required");
     }
 
     // The planning view: the client's rendering architecture holds it.
@@ -302,8 +297,7 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
             TF_CODING_ERROR("TiledRenderManager: the renderDepthPrepassTile hook is required when "
                             "a guide is built — the manager never drives a frame pass; "
                             "FramePassTileRenderer provides one.");
-            return fail(FailureReason::MissingDepthPrepassHook,
-                "the renderDepthPrepassTile hook is required when a guide is built");
+            return fail("the renderDepthPrepassTile hook is required when a guide is built");
         }
 
         // No stale guide doubles the memory while the new one is built.
@@ -317,7 +311,7 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
             TF_CODING_ERROR("TiledRenderManager: no depth guide scale fits the image (%d, %d) "
                             "within the budget.",
                 settings.imageSize[0], settings.imageSize[1]);
-            return fail(FailureReason::InvalidSettings, "no depth guide scale fits the budget");
+            return fail("no depth guide scale fits the budget");
         }
 
         // The prepass tile size: the hint grown to the prepass margin's needs, clamped to the
@@ -335,12 +329,12 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
             TF_CODING_ERROR("TiledRenderManager: no prepass tile size fits the image (%d, %d) "
                             "within the maximum tile size %d.",
                 settings.imageSize[0], settings.imageSize[1], maxTileSize);
-            return fail(FailureReason::InvalidSettings, "no prepass tile size fits the image");
+            return fail("no prepass tile size fits the image");
         }
 
         if (!_builder->Begin(settings.imageSize, scale))
         {
-            return fail(FailureReason::DepthPrepassFailed, "the guide allocation failed");
+            return fail("the guide allocation failed");
         }
         guideGuard.begun = true;
 
@@ -350,24 +344,22 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
             TileContext const prepassTile = prepassIterator.Next();
 
             TileRenderRequest request;
-            request.tile  = prepassTile;
-            request.phase = Phase::DepthPrepass;
-            request.view  = &view;
+            request.tile = prepassTile;
+            request.view = &view;
 
             const HgiTextureHandle depthTexture = hooks.renderDepthPrepassTile(request);
             WaitForGpu(_hgi);
             if (!depthTexture)
             {
                 TF_CODING_ERROR("TiledRenderManager: the prepass render returned no texture.");
-                return fail(FailureReason::RenderReturnedNoTexture,
-                    "the prepass render returned no texture");
+                return fail("the prepass render returned no texture");
             }
             if (!_builder->AccumulateTile(prepassTile, depthTexture))
             {
-                return fail(FailureReason::DepthPrepassFailed, "the prepass reduction failed");
+                return fail("the prepass reduction failed");
             }
 
-            if (hooks.progress && !hooks.progress(Phase::DepthPrepass, index + 1, prepassCount))
+            if (hooks.progress && !hooks.progress(index + 1, prepassCount))
             {
                 result.status = Status::Cancelled;
                 return result;
@@ -377,7 +369,7 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         if (!_builder->IsComplete())
         {
             TF_CODING_ERROR("TiledRenderManager: the prepass left guide texels unwritten.");
-            return fail(FailureReason::DepthPrepassFailed, "the prepass left guide texels unwritten");
+            return fail("the prepass left guide texels unwritten");
         }
 
         // The guide is only ever read from here on; the Vulkan backend needs the explicit
@@ -396,7 +388,7 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
     {
         TF_CODING_ERROR("TiledRenderManager: the tile layout is invalid for the iterator's "
                         "maximum tile size.");
-        return fail(FailureReason::LayoutInvalid, "the tile layout is invalid");
+        return fail("the tile layout is invalid");
     }
 
     std::optional<TileCompositor> compositor;
@@ -414,27 +406,16 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         TileContext const tile = iterator.Next();
 
         TileRenderRequest request;
-        request.tile  = tile;
-        request.phase = Phase::Tiles;
-        request.view  = &view;
+        request.tile = tile;
+        request.view = &view;
 
         const HgiTextureHandle colorTexture = hooks.renderShadedTile(request);
         WaitForGpu(_hgi);
-        FailureReason readBackReason = FailureReason::None;
-        if (!ReadBackTile(
-                _hgi, colorTexture, tile, readBackBuffer, tilePixels, &readBackReason))
+        if (char const* const readBackError =
+                ReadBackTile(_hgi, colorTexture, tile, readBackBuffer, tilePixels))
         {
-            if (readBackReason == FailureReason::TextureMismatch)
-            {
-                // ReadBackTile posted the coding error with the sizes.
-                return fail(readBackReason, "a returned texture does not match its tile");
-            }
-            if (readBackReason == FailureReason::UnsupportedTextureFormat)
-            {
-                return fail(readBackReason, "a returned texture's format is unsupported");
-            }
-            TF_CODING_ERROR("TiledRenderManager: the render returned no texture.");
-            return fail(readBackReason, "the render returned no texture");
+            // ReadBackTile posted the matching coding error.
+            return fail(readBackError);
         }
 
         if (hooks.tileOutput)
@@ -444,10 +425,10 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         else if (!compositor->CompositeTile(tile, tilePixels.data(), isTopDown))
         {
             // CompositeTile posted the coding error.
-            return fail(FailureReason::TextureMismatch, "a tile was rejected by the composite");
+            return fail("a tile was rejected by the composite");
         }
 
-        if (hooks.progress && !hooks.progress(Phase::Tiles, index + 1, tileCount))
+        if (hooks.progress && !hooks.progress(index + 1, tileCount))
         {
             result.status = Status::Cancelled;
             return result;
