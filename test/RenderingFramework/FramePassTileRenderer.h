@@ -13,7 +13,7 @@
 // limitations under the License.
 #pragma once
 
-#include <hvt/api.h>
+#include <hvt/namespace.h>
 
 #include <hvt/engine/tiledRenderManager.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
@@ -25,10 +25,10 @@ namespace HVT_NS
 
 class FramePass;
 
-/// The frame-pass implementation of the tiled render hooks, for clients that render with the
-/// frame passes themselves, rather than through their own layers above them. Everything
-/// HVT-specific about driving a frame pass for a tiled render lives here, once: the manager
-/// itself only ever calls the hooks.
+/// The frame-pass implementation of the tiled render hooks — a test-framework convenience for
+/// HVT's own tests and how-tos. The public API is the hooks themselves, which a client
+/// implements over its own architecture; everything about driving a frame pass for a tiled
+/// render lives here, once, so the tests share it.
 ///
 /// The shaded-tile hook sets the tile framing and render buffer size on the shaded pass,
 /// renders, and returns the pass's resolved color texture; the pass's framing and render
@@ -56,7 +56,7 @@ class FramePass;
 ///
 /// const hvt::TiledRenderManager::RenderResult result = tiled.Render(settings, hooks);
 /// \endcode
-class HVT_API FramePassTileRenderer
+class FramePassTileRenderer
 {
 public:
     /// Constructor.

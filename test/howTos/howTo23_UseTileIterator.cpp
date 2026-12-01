@@ -20,7 +20,6 @@
 #include <RenderingFramework/TestFlags.h>
 
 #include <hvt/engine/framePass.h>
-#include <hvt/engine/tileCompositor.h>
 #include <hvt/engine/tileIterator.h>
 #include <hvt/engine/viewportEngine.h>
 
@@ -71,7 +70,7 @@ void createFramePass(TestHelpers::TestContext& context, TestHelpers::TestStage& 
 //
 // The iterator splits an image that is too large for a single render buffer into tiles. Each
 // tile is rendered on its own, then the valid region of the tile (the tile minus its margin) is
-// composited into a single full-resolution image — by the TileCompositor, which owns the
+// composited into a single full-resolution image — by compositeTile, which owns the
 // margin skip and the row order of the backend's textures.
 //
 // This is the raw path: the client drives the frame pass and the tile loop itself. The
@@ -130,10 +129,10 @@ HVT_TEST(howTo, useTileIterator)
 
     params.enablePresentation = context->presentationEnabled();
 
-    // The composite of the valid tile regions: the TileCompositor skips each tile's margin
-    // band, places the valid region at the tile's full-image position, and handles the row
-    // order of the backend's textures.
-    hvt::TileCompositor compositor(GfVec2i(kImageWidth, kImageHeight));
+    // The composite of the valid tile regions: compositeTile skips each tile's margin band,
+    // places the valid region at the tile's full-image position, and handles the row order
+    // of the backend's textures.
+    std::vector<uint8_t> image(static_cast<size_t>(kImageWidth) * kImageHeight * 4, 0);
 
     // Reads the tiles back in the row order of the backend.
     GpuImageCapture gpuCapture;
@@ -152,8 +151,8 @@ HVT_TEST(howTo, useTileIterator)
 
         // Captures the tile and composites its valid region.
         gpuCapture.capture(sceneFramePass.get(), context->_backend->hgi(), kTileSize, kTileSize);
-        EXPECT_TRUE(
-            compositor.CompositeTile(tile, gpuCapture.rgba8Data().data(), isTopDownRowOrder));
+        EXPECT_TRUE(RenderingUtils::compositeTile(image, GfVec2i(kImageWidth, kImageHeight),
+            tile, gpuCapture.rgba8Data().data(), isTopDownRowOrder));
 
         return false; // The tile is composited, no more frame is needed.
     };
@@ -165,15 +164,12 @@ HVT_TEST(howTo, useTileIterator)
     }
 
     // Writes the composited image as a single PNG file.
-    const hvt::TiledImage image = compositor.TakeImage();
-    ASSERT_EQ(image.size, GfVec2i(kImageWidth, kImageHeight));
-
     static const std::filesystem::path filePath = getOutputDataFolder();
     const std::filesystem::path screenShotPath =
         context->_backend->getFilename(filePath, computedImageName + "_computed");
 
     ASSERT_TRUE(RenderingUtils::writeImage(
-        screenShotPath, kImageWidth, kImageHeight, image.pixels, /*flipVertically=*/false));
+        screenShotPath, kImageWidth, kImageHeight, image, /*flipVertically=*/false));
 
     // Validates the composited image against the baseline one.
     ASSERT_TRUE(context->_backend->compareImage(computedImageName, imageFile));

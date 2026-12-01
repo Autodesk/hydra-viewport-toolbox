@@ -34,7 +34,10 @@
 #pragma warning(pop)
 #endif
 
+#include <hvt/engine/tileIterator.h>
+
 #include <cmath>
+#include <cstdint>
 #include <sstream>
 #include <type_traits>
 #include <filesystem>
@@ -106,6 +109,22 @@ bool writeImage(std::filesystem::path const& filePath, int width, int height,
 /// channels.
 bool compareImages(const std::string& filePath1, const std::string& filePath2,
     uint8_t threshold = 1, uint16_t pixelCountThreshold = 0);
+
+/// Composites the valid region of one rendered tile into a full-resolution image buffer:
+/// the tile's margin band is skipped, the valid region lands at the tile's full-image
+/// position, and the row order of the backend's textures is handled.
+/// \param image The image buffer, imageSize[0] * imageSize[1] * 4 bytes, 8-bit RGBA, the
+///        first row being the top of the image.
+/// \param imageSize The full image size, in pixels.
+/// \param tile The tile, from a TileIterator or the manager's tileOutput hook; the tile
+///        dimensions are tile.framing.dataWindow's.
+/// \param tilePixels The tile pixels, 8-bit RGBA, in the row order isTopDownRowOrder says.
+/// \param isTopDownRowOrder Whether the first row of tilePixels is the top of the tile
+///        (Metal) or the bottom (GL, Vulkan).
+/// \return False, leaving the image unchanged, when the tile is rejected (a coding error is
+///         then posted).
+bool compositeTile(std::vector<uint8_t>& image, pxr::GfVec2i const& imageSize,
+    hvt::TileContext const& tile, uint8_t const* tilePixels, bool isTopDownRowOrder);
 
 } // namespace RenderingUtils
 

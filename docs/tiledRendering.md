@@ -20,31 +20,33 @@ visible seams at tile borders, and this subsystem handles both.
 Two ways to use it:
 
 - **`TiledRenderManager`** — one object owns the whole workflow: planning, the optional depth
-  guide, the tile loop, read-back, compositing, GPU waits, cancellation. Recommended; the how-to
-  is `howTo24_UseTiledRenderManager.cpp`.
-- **The raw path** — `ComputeTileLayout` + `TileIterator` + `TileCompositor`, driven by hand.
-  For clients that want full control, and the base the manager automates; the how-to is
-  `howTo23_UseTileIterator.cpp`.
+  guide, the tile loop, read-back, GPU waits, cancellation. Every tile's pixels are handed to
+  the client's `tileOutput` hook — the client owns the image. Recommended; the how-to is
+  `howTo24_UseTiledRenderManager.cpp`.
+- **The raw path** — `ComputeTileLayout` + `TileIterator`, driven by hand, the client
+  compositing the tiles itself (`RenderingUtils::compositeTile` in the test framework does it
+  for tests and how-tos). For clients that want full control, and the base the manager
+  automates; the how-to is `howTo23_UseTileIterator.cpp`.
 
-The manager and the compositor **simplify** orchestration on top of stock Hydra; the depth guide
-and the effect-aware margins **extend** what Hydra provides.
+The manager **simplifies** orchestration on top of stock Hydra; the depth guide and the
+effect-aware margins **extend** what Hydra provides.
 
 ---
 
 ## Units
 
 Each layer can be used without the one above it. Implementations live in `source/engine/`
-beside their headers; the guide's reduction shader is
-`include/hvt/resources/shaders/depthGuide.glslfx`.
+beside their headers, the two test helpers in `test/RenderingFramework/`; the guide's
+reduction shader is `include/hvt/resources/shaders/depthGuide.glslfx`.
 
 | Unit | Header | Role |
 |------|--------|------|
 | `ComputeTileLayout` | `include/hvt/engine/tileLayout.h` | Free function: runs the task commit functions, sums the margins the effects require for the view, applies the cap/even/grow policy, returns `TileLayout {margin, tileSize}`. |
 | `TileIterator` | `include/hvt/engine/tileIterator.h` | Pure tiling math: splits the image, produces `TileContext` (full-image position, framing). No engine includes. |
 | `DepthGuideBuilder` | `include/hvt/engine/depthGuideBuilder.h` | The depth-only prepass that min-reduces the full-image depth into the guide texture (GPU compute, CPU fallback). |
-| `TileCompositor` | `include/hvt/engine/tileCompositor.h` | Composites the valid region of each tile into one image — an owned `TiledImage`, or a client destination through a row-writer callback. |
-| `TiledRenderManager` | `include/hvt/engine/tiledRenderManager.h` | The orchestrator. Never renders itself: every render goes through client hooks. |
-| `FramePassTileRenderer` | `include/hvt/engine/framePassTileRenderer.h` | The hook implementation for clients that render with `FramePass` itself — plain HVT. |
+| `compositeTile` | `test/RenderingFramework/ImageUtils.h` | Test-framework helper: composites the valid region of each tile into a client image buffer. |
+| `TiledRenderManager` | `include/hvt/engine/tiledRenderManager.h` | The orchestrator. Never renders itself and never owns the image: every render goes through client hooks, every tile's pixels go to the client's `tileOutput` hook. |
+| `FramePassTileRenderer` | `test/RenderingFramework/FramePassTileRenderer.h` | Test-framework helper: the frame-pass implementation of the hooks, shared by the tests. |
 
 ---
 
@@ -59,10 +61,8 @@ beside their headers; the guide's reduction shader is
 4. Renders the prepass tiles through `hooks.renderDepthPrepassTile`, min-reduces each into the
    guide, and wires the guide into the SSAO task parameters (`SetSSAODepthGuide`).
 5. Computes the tile layout from the effects (`ComputeTileLayout`).
-6. Renders every tile through `hooks.renderShadedTile`, waits for the GPU, reads the returned
-   texture back as 8-bit RGBA.
-7. Composites each tile — into the owned image, or through `hooks.tileOutput` when the client
-   manages the image.
+6. Renders every tile through `hooks.renderShadedTile` and waits for the GPU.
+7. Hands each tile's read-back pixels to `hooks.tileOutput` — the client owns the image.
 8. Clears the guide from the task parameters on **every** exit path — success, cancellation,
    failure — and returns the `RenderResult`.
 
@@ -81,8 +81,8 @@ rendered**:
 
 ```cpp
 using RenderTileFn = std::function<HgiTextureHandle(TileRenderRequest const& request)>;
-// TileRenderRequest: the tile (with its framing), the phase (DepthPrepass or Tiles), and the
-// planning view — given per call, so a hook never captures a stale view.
+// TileRenderRequest: the tile (with its framing) and the planning view — given per call, so
+// a hook never captures a stale view.
 ```
 
 The manager reads back and reduces that texture. The tile must be rendered with `tile.framing`
@@ -95,51 +95,39 @@ The hooks:
 - `renderDepthPrepassTile` — required when a guide is built. Returns the resolved depth
   texture. Clients whose architecture adds depth-writing tasks a preset pass would not run
   (e.g. Revit's DirectContext3D) render the prepass through their own draw path.
-- `tileOutput` — optional; switches to client-managed composition.
+- `tileOutput` — required; receives each tile's read-back pixels. The client owns the image.
 - `progress` — optional; called after each prepass or shaded tile. Returning `false` cancels
   the render — mid-prepass included — and `Render` returns `Status::Cancelled`.
 
 ### Plain HVT usage
 
-`FramePassTileRenderer` implements the hooks over a configured frame pass:
+The client implements the hooks over its own architecture — over a frame pass for plain HVT;
+`howTo24_UseTiledRenderManager.cpp` hand-writes them in full. The shaded-tile hook applies the
+tile to the pass, renders, restores the pass's framing and buffer size, and returns the
+resolved color texture; the prepass-tile hook drives a DepthOnly-preset pass, reconfigured at
+every tile from the request's planning view and the shaded pass's depth inputs — with the
+shaded pass's free-camera path cleared, so the prepass never renders through a stale camera.
+The planning view comes from the pass params:
 
 ```cpp
-// Configure the shaded pass once, as for any frame (view, lights, background...).
-hvt::FramePassTileRenderer tiles(*sceneFramePass);
-hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), hgi);
-
-hvt::TiledRenderManager::Settings settings;
-settings.imageSize    = imageSize;
-settings.tileSizeHint = GfVec2i(256, 256);
-settings.view         = tiles.MakeMarginContext(imageSize); // the planning view
-settings.depthGuide   = { /*scale=*/4 };                    // optional
-
-hvt::TiledRenderManager::Hooks hooks;
-hooks.renderShadedTile      = tiles.MakeShadedTileHook();
-hooks.renderDepthPrepassTile = tiles.MakeDepthPrepassTileHook();
-
-// The whole render runs inside one frame callback: the GPU context must be current.
-hvt::TiledRenderManager::RenderResult result;
-context.run([&]() { result = tiled.Render(settings, hooks); return false; },
-    sceneFramePass.get());
-
-if (result) { /* result.image: full-resolution 8-bit RGBA, top row first */ }
+hvt::ScreenSpaceKernelEffect::MarginContext view;
+view.imageResolution  = imageSize;
+view.viewMatrix       = params.viewInfo.viewMatrix;
+view.projectionMatrix = params.viewInfo.projectionMatrix;
+view.windowPolicy     = params.renderParams.overrideWindowPolicy.value_or(CameraUtilFit);
+view.worldExtent      = params.modelInfo.worldExtent;
 ```
 
-`MakeShadedTileHook` restores the pass's framing and render buffer size after every tile.
-`MakeDepthPrepassTileHook` lazily creates a DepthOnly-preset pass on the shaded pass's render
-index and reconfigures it, at every tile, from the request's planning view and the shaded
-pass's depth inputs — with the shaded pass's free-camera path cleared, so the prepass never
-renders through a stale camera. `MakeMarginContext` assumes the free camera; a client
-rendering from a scene camera builds the `MarginContext` itself.
+`FramePassTileRenderer` (`test/RenderingFramework/`) is the same hook implementation as a
+test-framework helper, shared by the unit tests; the how-to hand-writes the hooks because that
+is the client contract.
 
-### Composition: owned image, row writer, or client-managed
+### Composition: the client owns the image
 
-- Default: `RenderResult::image` — a `TiledImage`: packed 8-bit RGBA, top row first.
-- `hooks.tileOutput`: the client receives each tile's pixels and owns the image; `Render`
-  returns an empty image with `Status::Completed`. The natural place to composite into a client
-  container is a `TileCompositor` built with a `WriteRowFn` (below). On `Status::Cancelled` the
-  client must discard what it received.
+- `hooks.tileOutput` receives each tile's pixels — 8-bit RGBA, in the backend's row order —
+  and the client composites them into its own container. On `Status::Cancelled` the client
+  must discard what it received. `RenderingUtils::compositeTile` (the test framework's
+  `ImageUtils`) does the margin, placement and row-order math for tests and how-tos.
 - `RenderResult::layout` reports the tile layout the render used.
 
 ### Failures
@@ -204,28 +192,21 @@ allocated on the GPU path. At 15000² with scale 4, the guide is a 3750² R32F t
 
 ---
 
-## The compositor
+## The composite helper (test framework)
 
-`TileCompositor` places each tile's valid region — the tile minus its margin band — at the
-tile's full-image position, handling the backend row order (top-down on Metal, bottom-up on
-GL/Vulkan; `IsTopDownTextureRowOrder` in `tileFramingUtils.h` reports which).
-
-Two destinations:
-
-- **Owning** — `TileCompositor(imageSize)`; `TakeImage()` returns the `TiledImage`.
-- **Row writer** — `TileCompositor(imageSize, writeRow)`, for containers that are not a packed
-  RGBA8 buffer: padded rows, another channel order, another memory model. The compositor owns
-  the margin, placement and row-order math; the writer owns the destination:
+`RenderingUtils::compositeTile` (`test/RenderingFramework/ImageUtils.h`) places each tile's
+valid region — the tile minus its margin band — at the tile's full-image position in a client
+image buffer, handling the backend row order (top-down on Metal, bottom-up on GL/Vulkan;
+`IsTopDownTextureRowOrder` in `tileFramingUtils.h` reports which).
 
 ```cpp
-hvt::TileCompositor::WriteRowFn writeRow =
-    [&](int x, int y, uint8_t const* rowPixels, int width)
-{ clientImage.writeRow(x, y, rowPixels, width); };
+std::vector<uint8_t> image(imageSize[0] * imageSize[1] * 4, 0);
+hooks.tileOutput = [&](hvt::TileContext const& tile, uint8_t const* tilePixels, bool isTopDown)
+{ RenderingUtils::compositeTile(image, imageSize, tile, tilePixels, isTopDown); };
 ```
 
-`CompositeTile` validates the tile against the image and returns false — posting a coding
-error, leaving the image unchanged — on a rejected tile, or after `TakeImage` released the
-image (composite into a new compositor instead).
+It validates the tile against the image and returns false — posting a coding error, leaving
+the image unchanged — on a rejected tile.
 
 ---
 
@@ -240,7 +221,7 @@ hvt::TileIterator iterator;
 if (!iterator.Initialize(imageSize, /*tileMargin=*/16, tileSize))
     return;
 
-hvt::TileCompositor compositor(imageSize);
+std::vector<uint8_t> image(imageSize[0] * imageSize[1] * 4, 0);
 while (!iterator.IsDone())
 {
     hvt::TileContext const tile = iterator.Next();
@@ -248,9 +229,8 @@ while (!iterator.IsDone())
     params.viewInfo.framing  = tile.framing;
     framePass->Render();
     // Read the color AOV back as 8-bit RGBA, then:
-    compositor.CompositeTile(tile, tilePixels, isTopDown);
+    RenderingUtils::compositeTile(image, imageSize, tile, tilePixels, isTopDown);
 }
-hvt::TiledImage image = compositor.TakeImage();
 ```
 
 Use it when the manager's shape does not fit — for example GPU-only composition without
@@ -268,15 +248,15 @@ integration.
 | `testTileLayout.cpp` | The commit-function visibility, the margin summing, the cap/even/grow policy, the uncapped requirement reported. |
 | `testTileIterator.cpp` | The tiling math: partial edge tiles, margins, the row-by-row visit order. |
 | `testDepthGuideBuilder.cpp` | The prepass margin values, guide-texel ownership (each written exactly once), GPU vs CPU reduction parity, the framing contract, no color buffer, `Reset`. |
-| `testTileCompositor.cpp` | Owning vs writer parity, the margin skip, the per-row flip, bounds rejection, compositing after `TakeImage`, copy and move independence. |
-| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (plain, blur, SSAO + guide, orthographic), planning (the world extent shrinks the margin, `MakeMarginContext` from the pass params), non-positive settings fallback, the prepass decision (skipped without a live consumer, run for commit-set parameters), the guide lifetime on every exit path, cancellation mid-prepass and mid-tiles, failure reasons, hand-written hooks matching `FramePassTileRenderer`'s, the free-camera prepass, pass hygiene. |
+| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (plain, blur, SSAO + guide, orthographic), planning (the world extent shrinks the margin, `MakeMarginContext` from the pass params), non-positive settings fallback, the prepass decision (skipped without a live consumer, run for commit-set parameters), the guide lifetime on every exit path, cancellation mid-prepass and mid-tiles, failure paths, hand-written hooks matching `FramePassTileRenderer`'s, the free-camera prepass, pass hygiene. |
 
 ## How-tos
 
 - `howTo24_UseTiledRenderManager.cpp` — the manager: a plain tiled render, the SSAO + guide
-  variant, and the blur variant, all through `FramePassTileRenderer`'s hooks and validated
-  against image baselines seeded from the raw path's renders — the pixels did not change.
-- `howTo23_UseTileIterator.cpp` — the raw path: the tile loop and `TileCompositor` by hand.
+  variant, and the blur variant, all through hand-written hooks over a frame pass — the client
+  contract — and validated against image baselines seeded from the raw path's renders: the
+  pixels did not change.
+- `howTo23_UseTileIterator.cpp` — the raw path: the tile loop and `compositeTile` by hand.
 
 ---
 
@@ -284,10 +264,10 @@ integration.
 
 1. **8-bit RGBA output.** The read-back converts to RGBA8 before compositing; HDR or 16-bit
    output is not expressible in v1.
-2. **Full-image CPU memory.** The owning modes allocate `W·H·4` bytes (900 MB at 15000²) — the
-   deliverable itself. Clients that cannot hold it use `tileOutput` and never allocate it.
+2. **Full-image CPU memory.** Compositing into a packed image allocates `W·H·4` bytes
+   (900 MB at 15000²) — the client's choice of container; one that cannot hold it streams
+   the tiles it receives instead, the manager handing them over one by one.
 3. **One frame per tile.** The hooks render one frame per tile — the Storm model. Progressive
    delegates need a convergence loop inside the hook.
-4. **GPU-only composition** (no read-back) stays on the raw path in v1.
-5. **Effects must not change margins per tile.** The layout is computed once; an effect whose
+4. **Effects must not change margins per tile.** The layout is computed once; an effect whose
    reach varies between tiles produces seams by definition.

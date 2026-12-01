@@ -19,13 +19,13 @@
 // glew.h has to be included first, through TestContextCreator.h.
 #include <RenderingFramework/TestContextCreator.h>
 
+#include <RenderingFramework/FramePassTileRenderer.h>
 #include <RenderingFramework/GpuImageCapture.h>
+#include <RenderingFramework/ImageUtils.h>
 #include <RenderingFramework/TestFlags.h>
 
 #include <hvt/engine/framePass.h>
-#include <hvt/engine/framePassTileRenderer.h>
 #include <hvt/engine/taskManager.h>
-#include <hvt/engine/tileCompositor.h>
 #include <hvt/engine/tiledRenderManager.h>
 #include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/blurTask.h>
@@ -396,13 +396,16 @@ bool SSAOParamsHoldNoGuide(hvt::FramePassPtr const& pass, SdfPath const& ssaoTas
 }
 
 // The standard tiled-render flow over a shaded pass: HVT's own frame-pass hooks, the manager,
-// and one frame callback. Tests customize settings and hooks before Run.
+// and one frame callback. Tests customize settings and hooks before Run. The flow owns the
+// image, like any client: it composites the tiles the manager hands to tileOutput into
+// flow.image — unless the test provides its own tileOutput hook.
 struct TiledRenderFlow
 {
     hvt::FramePassTileRenderer tiles;
     hvt::TiledRenderManager manager;
     hvt::TiledRenderManager::Settings settings;
     hvt::TiledRenderManager::Hooks hooks;
+    std::vector<uint8_t> image; // The composited image of the last completed render.
 
     TiledRenderFlow(TiledRenderFixture& f, hvt::FramePassPtr const& pass,
         GfMatrix4d const& viewMatrix, GfVec2i const& imageSize,
@@ -429,13 +432,35 @@ struct TiledRenderFlow
     // Runs the whole tiled render inside one frame callback, so the GPU context is current.
     hvt::TiledRenderManager::RenderResult Run(TiledRenderFixture& f, hvt::FramePassPtr const& pass)
     {
+        // The client owns the image: the flow composites the tiles the manager hands over,
+        // unless the test set its own tileOutput hook.
+        image.clear();
+        hvt::TiledRenderManager::Hooks renderHooks = hooks;
+        if (!renderHooks.tileOutput)
+        {
+            image.assign(static_cast<size_t>(settings.imageSize[0]) * settings.imageSize[1] * 4, 0);
+            renderHooks.tileOutput =
+                [this](hvt::TileContext const& tile, uint8_t const* tilePixels,
+                    bool isTopDownRowOrder)
+            {
+                EXPECT_TRUE(RenderingUtils::compositeTile(
+                    image, settings.imageSize, tile, tilePixels, isTopDownRowOrder));
+            };
+        }
+
         hvt::TiledRenderManager::RenderResult result;
         f.testContext->run(
             [&]() {
-                result = manager.Render(settings, hooks);
+                result = manager.Render(settings, renderHooks);
                 return false; // The whole tiled render happened inside this one frame callback.
             },
             pass.get());
+
+        // On cancel or failure the client discards what it received.
+        if (!result)
+        {
+            image.clear();
+        }
         return result;
     }
 };
@@ -462,11 +487,11 @@ HVT_TEST(TestTiledRenderManager, Render_MatchesTheUntiledRender)
     const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
 
     ASSERT_TRUE(result);
-    ASSERT_EQ(result.image.size, GfVec2i(kImageWidth, kImageHeight));
+    ASSERT_EQ(flow.image.size(), static_cast<size_t>(kImageWidth) * kImageHeight * 4);
 
     // Without effects, the tiled render is bit-identical to the single-buffer one: the tiles
     // land where their framing says and the composite skips exactly their margins.
-    ExpectIdentical(result.image.pixels, untiledImage);
+    ExpectIdentical(flow.image, untiledImage);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_WithBlurMatchesTheUntiledRender)
@@ -492,7 +517,7 @@ HVT_TEST(TestTiledRenderManager, Render_WithBlurMatchesTheUntiledRender)
     // interior must be identical: the blur only reaches inside the margin band, where the
     // tile holds the same pixels the single buffer does — a seam along a tile border shows
     // here as a diff band, not as a small mean drift.
-    ExpectIdentical(result.image.pixels, untiledImage, /*border=*/result.layout.margin);
+    ExpectIdentical(flow.image, untiledImage, /*border=*/result.layout.margin);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_WithSSAOAndGuideMatchesTheUntiledRender)
@@ -514,7 +539,7 @@ HVT_TEST(TestTiledRenderManager, Render_WithSSAOAndGuideMatchesTheUntiledRender)
     const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
 
     ASSERT_TRUE(result);
-    ExpectClose(result.image.pixels, untiledImage);
+    ExpectClose(flow.image, untiledImage);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_OrthographicMatchesTheUntiledRender)
@@ -538,7 +563,7 @@ HVT_TEST(TestTiledRenderManager, Render_OrthographicMatchesTheUntiledRender)
     // one: the off-centre tile framing lands in the projection's [3][x] terms instead of
     // [2][x], and the composite must still place every valid region exactly.
     ASSERT_TRUE(result);
-    ExpectIdentical(result.image.pixels, untiledImage);
+    ExpectIdentical(flow.image, untiledImage);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_OrthographicWithSSAOAndGuideMatchesTheUntiledRender)
@@ -563,7 +588,7 @@ HVT_TEST(TestTiledRenderManager, Render_OrthographicWithSSAOAndGuideMatchesTheUn
     const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
 
     ASSERT_TRUE(result);
-    ExpectClose(result.image.pixels, untiledImage);
+    ExpectClose(flow.image, untiledImage);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_NonPositiveSettingsFallBackToTheirDefaults)
@@ -879,7 +904,7 @@ HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
 
         const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
         EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
-        EXPECT_FALSE(result.image);
+        EXPECT_TRUE(flow.image.empty());
         EXPECT_EQ(receivedTileCount, 1u);
     }
 }
@@ -930,6 +955,21 @@ HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
     result = flow.Run(f, f.sceneFramePass);
     EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
     EXPECT_NE(result.message.find("renderDepthPrepassTile"), std::string::npos);
+    EXPECT_FALSE(mark.IsClean());
+    mark.Clear();
+
+    // A missing tileOutput hook: the manager cannot function without it — the client owns
+    // the image. The flow wires one, so call the manager directly.
+    hvt::TiledRenderManager::Hooks noTileOutput = flow.hooks;
+    noTileOutput.tileOutput                     = nullptr;
+    f.testContext->run(
+        [&]() {
+            result = flow.manager.Render(flow.settings, noTileOutput);
+            return false;
+        },
+        f.sceneFramePass.get());
+    EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
+    EXPECT_NE(result.message.find("tileOutput"), std::string::npos);
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
 
@@ -1030,7 +1070,7 @@ HVT_TEST(TestTiledRenderManager, HookEquivalence_HandWrittenHooksMatchTheRendere
     // The manager treats every client the same way: hand-written hooks over the passes
     // produce the same pixels as HVT's own frame-pass hooks — the same guide, so the same
     // image.
-    ExpectIdentical(handWrittenResult.image.pixels, rendererResult.image.pixels);
+    ExpectIdentical(handWritten.image, renderer.image);
 }
 
 HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStaleCamera)
@@ -1096,7 +1136,7 @@ HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStal
     // and the images are identical. Without it, the first prepass would render depth through
     // the first pass's camera — view A — while the second pass's own camera holds view B:
     // different guides, a large image difference.
-    ExpectIdentical(resultA.image.pixels, resultB.image.pixels);
+    ExpectIdentical(flowA.image, flowB.image);
 }
 
 // ===========================================================================
@@ -1144,27 +1184,27 @@ HVT_TEST(TestTiledRenderManager, TileOutput_HandsEveryTileToTheClient)
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
 
-    // The default composite, as the reference.
+    // The flow's composite, as the reference.
     TiledRenderFlow reference(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
     const hvt::TiledRenderManager::RenderResult referenceResult = reference.Run(f, f.sceneFramePass);
     ASSERT_TRUE(referenceResult);
 
-    // The client-managed composite: every tile is handed over, and feeding a client-side
-    // TileCompositor reproduces the default image byte for byte.
-    hvt::TileCompositor client(GfVec2i(kImageWidth, kImageHeight));
+    // The client's own composite: every tile is handed over, and compositing into a client
+    // buffer reproduces the flow's image byte for byte.
+    std::vector<uint8_t> clientImage(static_cast<size_t>(kImageWidth) * kImageHeight * 4, 0);
     unsigned int receivedTileCount = 0;
     TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    flow.hooks.tileOutput = [&client, &receivedTileCount](hvt::TileContext const& tile,
+    flow.hooks.tileOutput = [&clientImage, &receivedTileCount](hvt::TileContext const& tile,
                                 uint8_t const* tilePixels, bool isTopDown)
     {
         ++receivedTileCount;
-        EXPECT_TRUE(client.CompositeTile(tile, tilePixels, isTopDown));
+        EXPECT_TRUE(RenderingUtils::compositeTile(
+            clientImage, GfVec2i(kImageWidth, kImageHeight), tile, tilePixels, isTopDown));
     };
 
     const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
 
     ASSERT_TRUE(result);
-    EXPECT_FALSE(result.image); // The client owns the image.
     EXPECT_GT(receivedTileCount, 0u);
-    ExpectIdentical(client.TakeImage().pixels, referenceResult.image.pixels);
+    ExpectIdentical(clientImage, reference.image);
 }

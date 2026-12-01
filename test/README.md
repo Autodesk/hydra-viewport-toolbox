@@ -768,21 +768,21 @@ implementation details) renders an image larger than a single render buffer with
 `hvt::TileIterator` (`tileIterator.h`). The iterator splits the image into tiles. Each tile has a
 margin on every side so screen-space effects have valid neighbors at the tile borders; only the
 rest of the tile, `[minCoordinate, maxCoordinate)`, is copied into the final image — by
-`hvt::TileCompositor` (`tileCompositor.h`), which owns the margin skip and the row order of the
-backend's textures.
+`RenderingUtils::compositeTile` (`RenderingFramework/ImageUtils.h`), which owns the margin
+skip and the row order of the backend's textures.
 
 ```cpp
 hvt::TileIterator tileIterator;
 tileIterator.Initialize(GfVec2i(1200, 800), /*tileMargin=*/16, GfVec2i(256, 256));
 
-hvt::TileCompositor compositor(GfVec2i(1200, 800));
+std::vector<uint8_t> image(1200 * 800 * 4, 0);
 while (!tileIterator.IsDone())
 {
     const hvt::TileContext tile = tileIterator.Next();
     params.renderBufferSize     = GfVec2i(256, 256);
     params.viewInfo.framing     = tile.framing;
     // Renders the tile, reads it back, then composites its valid region.
-    compositor.CompositeTile(tile, tilePixels, isTopDownRowOrder);
+    RenderingUtils::compositeTile(image, GfVec2i(1200, 800), tile, tilePixels, isTopDownRowOrder);
 }
 ```
 
@@ -794,8 +794,8 @@ This is the raw path: the client drives the frame pass and the tile loop itself.
 [TiledRenderManager how-to](#HowTo24) wraps the same workflow — including the SSAO depth guide
 and the effect-aware tile margins — behind one call.
 
-:information_source: See [test/tests/testTileIterator.cpp](tests/testTileIterator.cpp) and
-[test/tests/testTileCompositor.cpp](tests/testTileCompositor.cpp) for unit coverage.
+:information_source: See [test/tests/testTileIterator.cpp](tests/testTileIterator.cpp) for unit
+coverage.
 
 # How to render a tiled image with the TiledRenderManager <a name="HowTo24"></a>
 
@@ -804,25 +804,27 @@ This example (refer to
 implementation details) renders the same image through `hvt::TiledRenderManager`
 (`tiledRenderManager.h`): the manager owns the sequence — it flushes the task commit functions,
 computes the tile layout from the post-processing effects, optionally builds the SSAO depth
-guide with a depth-only prepass, renders every tile, and composites the valid regions — but never
-the rendering itself. Every tile is rendered through the `renderShadedTile` hook, which returns
-the texture it rendered; HVT's own clients fill the hooks from `hvt::FramePassTileRenderer`
-(`framePassTileRenderer.h`), the frame-pass implementation, and a client with layers above the
-frame pass (Revit/ARG) implements the same hooks over its own architecture.
+guide with a depth-only prepass, renders every tile, and hands each tile's read-back pixels to
+the `tileOutput` hook — but never the rendering and never the image. Every tile is rendered
+through the client's `renderShadedTile` hook, which returns the texture it rendered; the
+client implements the hooks over its own architecture — the how-to hand-writes them over a
+frame pass, and a client with layers above the frame pass (Revit/ARG) implements the same
+hooks over its own engine.
 
 ```cpp
-hvt::FramePassTileRenderer tiles(*sceneFramePass);
 hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), hgi);
 
 hvt::TiledRenderManager::Settings settings;
 settings.imageSize    = GfVec2i(1200, 800);
 settings.tileSizeHint = GfVec2i(256, 256);
-settings.view         = tiles.MakeMarginContext(settings.imageSize);
+settings.view         = makeMarginContext(sceneFramePass, settings.imageSize);
 settings.depthGuide   = { /*scale=*/4 }; // optional: the SSAO depth guide.
 
 hvt::TiledRenderManager::Hooks hooks;
-hooks.renderShadedTile      = tiles.MakeShadedTileHook();
-hooks.renderDepthPrepassTile = tiles.MakeDepthPrepassTileHook();
+hooks.renderShadedTile       = makeShadedTileHook(sceneFramePass);       // hand-written
+hooks.renderDepthPrepassTile = makeDepthPrepassTileHook(sceneFramePass); // hand-written
+hooks.tileOutput             = [&](hvt::TileContext const& tile, uint8_t const* pixels,
+    bool isTopDown) { compositor.CompositeTile(tile, pixels, isTopDown); };
 
 // The whole render runs inside one frame callback: the GPU context must be current.
 context.run([&]() { result = tiled.Render(settings, hooks); return false; }, sceneFramePass.get());
@@ -836,5 +838,6 @@ parameters), and the guide is cleared from the task parameters when the render e
 tile margin. Both composite without tile seams.
 
 :information_source: See [test/tests/testTiledRenderManager.cpp](tests/testTiledRenderManager.cpp)
-for unit coverage, including hand-written hooks — the Revit/ARG path — producing the same pixels
-as `FramePassTileRenderer`'s.
+for unit coverage, including hand-written hooks producing the same pixels as
+`hvt::FramePassTileRenderer`'s — the frame-pass hook implementation, a test-framework helper
+(`RenderingFramework/FramePassTileRenderer.h`).

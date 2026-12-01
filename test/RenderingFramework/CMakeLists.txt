@@ -56,6 +56,8 @@ endif()
 # The sources common to every platform.
 set(_SOURCE_FILES
     CollectTraces.h
+    FramePassTileRenderer.cpp
+    FramePassTileRenderer.h
     GpuImageCapture.cpp
     GpuImageCapture.h
     ImageUtils.cpp

@@ -108,16 +108,10 @@ bool ConvertToRGBA8(std::vector<uint8_t> const& src, size_t pixelCount, HgiForma
 // Reads one tile's texture back as 8-bit RGBA, in the row order of the backend's textures.
 // The raw texture bytes land in src, the converted pixels in tilePixels; both are reused
 // across tiles by the caller. Returns null on success, else the failure message; the
-// matching coding error is posted here.
+// matching coding error is posted here. The caller checks the texture is not null.
 char const* ReadBackTile(Hgi* hgi, HgiTextureHandle const& texture, TileContext const& tile,
     std::vector<uint8_t>& src, std::vector<uint8_t>& tilePixels)
 {
-    if (!texture)
-    {
-        TF_CODING_ERROR("TiledRenderManager: the render returned no texture.");
-        return "the render returned no texture";
-    }
-
     const GfVec2i bufferSize(tile.framing.dataWindow.GetWidth(),
         tile.framing.dataWindow.GetHeight());
     const HgiTextureDesc& desc = texture->GetDescriptor();
@@ -277,6 +271,12 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
                         "one for a plain frame pass.");
         return fail("the renderShadedTile hook is required");
     }
+    if (!hooks.tileOutput)
+    {
+        TF_CODING_ERROR("TiledRenderManager: the tileOutput hook is required — the client "
+                        "owns the image.");
+        return fail("the tileOutput hook is required");
+    }
 
     // The planning view: the client's rendering architecture holds it.
     const ScreenSpaceKernelEffect::MarginContext view = settings.view;
@@ -391,11 +391,6 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         return fail("the tile layout is invalid");
     }
 
-    std::optional<TileCompositor> compositor;
-    if (!hooks.tileOutput)
-    {
-        compositor.emplace(settings.imageSize);
-    }
     std::vector<uint8_t> readBackBuffer; // The raw texture bytes, reused across tiles.
     std::vector<uint8_t> tilePixels;     // The converted RGBA8 pixels, reused across tiles.
     const bool isTopDown = IsTopDownTextureRowOrder(_hgi);
@@ -403,7 +398,7 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
     const unsigned int tileCount = iterator.GetNumberOfTiles();
     for (unsigned int index = 0; index < tileCount; ++index)
     {
-        TileContext const tile = iterator.Next();
+        TileContext const tile = iterator.Next(); 
 
         TileRenderRequest request;
         request.tile = tile;
@@ -411,22 +406,18 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
 
         const HgiTextureHandle colorTexture = hooks.renderShadedTile(request);
         WaitForGpu(_hgi);
+        if (!colorTexture)
+        {
+            TF_CODING_ERROR("TiledRenderManager: the render returned no texture.");
+            return fail("the render returned no texture");
+        }
         if (char const* const readBackError =
                 ReadBackTile(_hgi, colorTexture, tile, readBackBuffer, tilePixels))
         {
             // ReadBackTile posted the matching coding error.
             return fail(readBackError);
         }
-
-        if (hooks.tileOutput)
-        {
-            hooks.tileOutput(tile, tilePixels.data(), isTopDown);
-        }
-        else if (!compositor->CompositeTile(tile, tilePixels.data(), isTopDown))
-        {
-            // CompositeTile posted the coding error.
-            return fail("a tile was rejected by the composite");
-        }
+        hooks.tileOutput(tile, tilePixels.data(), isTopDown);
 
         if (hooks.progress && !hooks.progress(index + 1, tileCount))
         {
@@ -435,12 +426,6 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         }
     }
 
-    if (hooks.tileOutput)
-    {
-        result.status = Status::Completed; // The client owns the image.
-        return result;
-    }
-    result.image  = compositor->TakeImage();
     result.status = Status::Completed;
     return result;
 }

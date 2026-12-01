@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <hvt/engine/framePassTileRenderer.h>
+#include <RenderingFramework/FramePassTileRenderer.h>
 
 #include <hvt/engine/framePass.h>
 #include <hvt/engine/viewportEngine.h>

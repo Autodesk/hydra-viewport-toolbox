@@ -15,7 +15,6 @@
 
 #include <hvt/api.h>
 
-#include <hvt/engine/tileCompositor.h>
 #include <hvt/engine/tileIterator.h>
 #include <hvt/engine/tileLayout.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
@@ -69,9 +68,8 @@ class TaskManager;
 
 /// Orchestrates a tiled render of an image too large (or inconvenient) for a single render
 /// buffer: plans the tiles from the post-processing effects of the task manager, optionally
-/// builds the SSAO depth guide with a depth-only prepass, renders every tile, and composites the
-/// valid regions of the tiles into one full-resolution image — or hands each tile's read-back
-/// pixels to a client hook, for client-managed composition.
+/// builds the SSAO depth guide with a depth-only prepass, renders every tile, and hands each
+/// tile's read-back pixels to the client's tileOutput hook — the client owns the image.
 ///
 /// The manager owns the sequence, not the rendering. Clients sit on layers above the frame
 /// pass and render through their own engine, so every render goes through a client hook that
@@ -87,7 +85,7 @@ public:
     /// The outcome of a tiled render.
     enum class Status
     {
-        Completed, ///< Every tile was rendered and composited (or handed to tileOutput).
+        Completed, ///< Every tile was rendered and handed to tileOutput.
         Cancelled, ///< A progress hook stopped the render; any handed-over tiles must be discarded.
         Failed     ///< A failure; a message says which.
     };
@@ -95,9 +93,6 @@ public:
     /// The result of Render.
     struct RenderResult
     {
-        /// The composited image: empty when tileOutput is set (the client owns the image), or
-        /// when the render was cancelled or failed.
-        TiledImage image;
         /// What happened.
         Status status { Status::Failed };
         /// A short message describing a failure; empty for the other statuses. The matching
@@ -171,12 +166,11 @@ public:
         std::optional<DepthGuideSettings> depthGuide;
     };
 
-    /// Optional hook receiving each rendered tile's read-back pixels: 8-bit RGBA, in the row
+    /// The hook receiving each rendered tile's read-back pixels: 8-bit RGBA, in the row
     /// order reported by isTopDownRowOrder, tile.framing.dataWindow giving the tile
-    /// dimensions. When set, the manager performs no composite and allocates no full image —
-    /// the client owns the image management — and Render returns an empty image with
-    /// Status::Completed. The pixels are only valid during the call (the read-back buffer is
-    /// reused). On Status::Cancelled the client must discard what it received.
+    /// dimensions. The client owns the image: it composites the valid regions of the tiles
+    /// into its own container. The pixels are only valid during the call (the read-back
+    /// buffer is reused). On Status::Cancelled the client must discard what it received.
     using TileOutputFn = std::function<void(
         TileContext const& tile, uint8_t const* tilePixels, bool isTopDownRowOrder)>;
 
@@ -199,8 +193,8 @@ public:
         /// architecture adds depth-writing tasks a preset pass would not run render the
         /// prepass through their own draw path, which also sets what those tasks need.
         RenderTileFn renderDepthPrepassTile;
-        /// Called with each tile's pixels; switches the manager to client-managed composition
-        /// (see TileOutputFn).
+        /// Called with each tile's pixels (see TileOutputFn). Required: the client owns the
+        /// image.
         TileOutputFn tileOutput;
         /// Called after each prepass or shaded tile (see ProgressFn).
         ProgressFn progress;
