@@ -56,6 +56,7 @@ endif()
 # The sources common to every platform.
 set(_SOURCE_FILES
     CollectTraces.h
+    FakeTexture.h
     FramePassTileRenderer.cpp
     FramePassTileRenderer.h
     GpuImageCapture.cpp
@@ -66,6 +67,7 @@ set(_SOURCE_FILES
     TestHelpers.h
     UsdHelpers.h
     TestFlags.h
+    TiledTestSupport.h
     TestContextCreator.h
     stb/stb_image.h
     stb/stb_image_impl.cpp

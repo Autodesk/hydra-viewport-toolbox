@@ -56,11 +56,12 @@ void ExpectInitializeCodingError(hvt::TileIterator& iterator, GfVec2i const& ima
 // Construction
 // ===========================================================================
 
-TEST(TestTileIterator, Constructor_AppliesTheConfiguredMaxTileSize)
+TEST(TestTileIterator, Constructor_MaxTileSize)
 {
-    // The class default, a custom limit, and the fallback for a non-positive one.
     EXPECT_EQ(hvt::TileIterator().GetMaxTileSize(), GfVec2i(4096, 4096));
     EXPECT_EQ(hvt::TileIterator(8192).GetMaxTileSize(), GfVec2i(8192, 8192));
+
+    // A non-positive size falls back to the class default.
     EXPECT_EQ(hvt::TileIterator(-16).GetMaxTileSize(), GfVec2i(4096, 4096));
 }
 

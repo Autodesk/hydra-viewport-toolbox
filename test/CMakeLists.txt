@@ -77,6 +77,7 @@ add_executable(${_TARGET}
     tests/testTaskManager.cpp
     tests/testThreeFramePasses.cpp
     tests/testTileIterator.cpp
+    tests/testTileFramingUtils.cpp
     tests/testTileLayout.cpp
     tests/testTiledRenderManager.cpp
     tests/testVisualizeAOV.cpp

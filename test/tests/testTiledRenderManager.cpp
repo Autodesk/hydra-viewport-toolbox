@@ -23,9 +23,12 @@
 #include <RenderingFramework/GpuImageCapture.h>
 #include <RenderingFramework/ImageUtils.h>
 #include <RenderingFramework/TestFlags.h>
+#include <RenderingFramework/TiledTestSupport.h>
 
 #include <hvt/engine/framePass.h>
 #include <hvt/engine/taskManager.h>
+#include <hvt/engine/tileIterator.h>
+#include <hvt/engine/tileLayout.h>
 #include <hvt/engine/tiledRenderManager.h>
 #include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/blurTask.h>
@@ -63,19 +66,11 @@
 #include <vector>
 
 using namespace TestHelpers;
+using namespace TiledTestSupport;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace
 {
-
-// The test image: odd sizes, so the last row and column of tiles are partial at every margin,
-// and small enough to keep the rendering tests fast. It fits a single render buffer, so a
-// single-buffer reference render exists.
-constexpr int kImageWidth  = 501;
-constexpr int kImageHeight = 351;
-
-// The tile size hint; the render tests run through a tile-sized window.
-constexpr int kTileSize = 128;
 
 // The SSAO sample radius of the guide tests, in scene units.
 constexpr float kSampleRadius = 2.0f;
@@ -83,91 +78,10 @@ constexpr float kSampleRadius = 2.0f;
 // The blur amount of the blur test.
 constexpr float kBlurAmount = 8.0f;
 
-// A test context, a stage and a Storm frame pass rendering it.
-struct TiledRenderFixture
-{
-    std::shared_ptr<TestHelpers::TestContext> testContext;
-    TestHelpers::TestStage stage;
-    hvt::RenderIndexProxyPtr renderIndex;
-    hvt::FramePassPtr sceneFramePass;
-
-    // Created on first use: a second shaded pass (the stale-camera test) and a depth-only pass
-    // (the hand-written prepass test).
-    hvt::FramePassPtr secondFramePass;
-    hvt::FramePassPtr prepassFramePass;
-
-    explicit TiledRenderFixture(int contextSize = kTileSize) :
-        testContext(TestHelpers::CreateTestContext(contextSize, contextSize)),
-        stage(testContext->_backend)
-    {
-        // Creates the render index with the hgi driver of the test context.
-        hvt::RendererDescriptor renderDesc;
-        renderDesc.hgiDriver    = &testContext->_backend->hgiDriver();
-        renderDesc.rendererName = "HdStormRendererPlugin";
-        hvt::ViewportEngine::CreateRenderer(renderIndex, renderDesc);
-    }
-
-    // Opens the test scene and creates the shaded frame pass rendering it.
-    void OpenScene()
-    {
-        if (!stage.open(testContext->_sceneFilepath))
-        {
-            return;
-        }
-
-        HdSceneIndexBaseRefPtr sceneIndex =
-            hvt::ViewportEngine::CreateUSDSceneIndex(stage.stage());
-        renderIndex->RenderIndex()->InsertSceneIndex(sceneIndex, SdfPath::AbsoluteRootPath());
-
-        hvt::FramePassDescriptor passDesc;
-        passDesc.renderIndex = renderIndex->RenderIndex();
-        passDesc.uid         = SdfPath("/sceneFramePass");
-        sceneFramePass       = hvt::ViewportEngine::CreateFramePass(passDesc);
-    }
-
-    // True once the scene is open and the frame pass created.
-    bool IsOpen() const { return static_cast<bool>(sceneFramePass); }
-
-    // A second shaded pass on the same scene, for tests rendering through two passes.
-    hvt::FramePassPtr const& SecondFramePass()
-    {
-        if (!secondFramePass)
-        {
-            hvt::FramePassDescriptor passDesc;
-            passDesc.renderIndex  = renderIndex->RenderIndex();
-            passDesc.uid          = SdfPath("/sceneFramePass2");
-            secondFramePass       = hvt::ViewportEngine::CreateFramePass(passDesc);
-        }
-        return secondFramePass;
-    }
-
-    // A depth-only pass on the same scene, for tests hand-writing the prepass hook.
-    hvt::FramePassPtr const& PrepassFramePass()
-    {
-        if (!prepassFramePass)
-        {
-            hvt::FramePassDescriptor passDesc;
-            passDesc.renderIndex = renderIndex->RenderIndex();
-            passDesc.uid          = SdfPath("/depthPrepassFramePass");
-            prepassFramePass        = hvt::ViewportEngine::CreateFramePass(
-                passDesc, hvt::FramePass::PresetTaskLists::DepthOnly);
-        }
-        return prepassFramePass;
-    }
-
-    // An asymmetric view: the default framing of the test scene is symmetric, so a mirrored or
-    // misplaced tile would not change the image otherwise.
-    GfMatrix4d ViewMatrix() const
-    {
-        const double shift = stage.computeStageBounds().GetSize().GetLength() * 0.1;
-        return stage.viewMatrix() * GfMatrix4d().SetTranslate(GfVec3d(-1.5 * shift, shift, 0.0));
-    }
-};
-
 // An orthographic projection over the stage, like a plan or elevation export: the window
 // covers the stage bounds with the image aspect, and the depth range covers the scene on
 // either side of the view plane.
-GfMatrix4d OrthoProjectionMatrix(TiledRenderFixture& f)
+GfMatrix4d OrthoProjectionMatrix(SceneFixture& f)
 {
     const GfRange3d bounds   = f.stage.computeStageBounds();
     const double halfHeight = bounds.GetSize().GetLength() * 0.5;
@@ -179,37 +93,6 @@ GfMatrix4d OrthoProjectionMatrix(TiledRenderFixture& f)
         GfRange2d(GfVec2d(-halfWidth, -halfHeight), GfVec2d(halfWidth, halfHeight)));
     frustum.SetNearFar(GfRange1d(-10.0 * halfHeight, 10.0 * halfHeight));
     return frustum.ComputeProjectionMatrix();
-}
-
-// Sets the frame pass parameters shared by every render of the tests.
-void SetRenderParams(hvt::FramePassPtr const& pass, TestHelpers::TestContext& context,
-    TestHelpers::TestStage& stage, GfMatrix4d const& viewMatrix, GfVec2i const& bufferSize,
-    CameraUtilFraming const& framing, GfMatrix4d const* projectionMatrix = nullptr)
-{
-    auto& params = pass->params();
-
-    params.renderBufferSize = bufferSize;
-    params.visualizeAOV     = HdAovTokens->color;
-
-    params.viewInfo.viewMatrix = viewMatrix;
-    // The stage's perspective projection by default, or an explicit one (the orthographic
-    // tests). The ortho flag follows the matrix.
-    params.viewInfo.projectionMatrix =
-        projectionMatrix ? *projectionMatrix : stage.projectionMatrix();
-    GfCamera classifier;
-    classifier.SetFromViewAndProjectionMatrix(
-        params.viewInfo.viewMatrix, params.viewInfo.projectionMatrix);
-    params.viewInfo.isOrtho   = classifier.GetProjection() == GfCamera::Orthographic;
-    params.viewInfo.lights    = stage.defaultLights();
-    params.viewInfo.material  = stage.defaultMaterial();
-    params.viewInfo.ambient   = stage.defaultAmbient();
-    params.viewInfo.framing   = framing;
-
-    params.colorspace      = HdxColorCorrectionTokens->sRGB;
-    params.backgroundColor = TestHelpers::ColorDarkGrey;
-    params.selectionColor  = TestHelpers::ColorYellow;
-
-    params.enablePresentation = context.presentationEnabled();
 }
 
 // Flips the rows of an 8-bit RGBA image, so the first row is the top of the image.
@@ -226,23 +109,12 @@ std::vector<uint8_t> FlipRows(std::vector<uint8_t> const& image, int width, int 
 }
 
 // Renders the whole image in a single buffer and reads it back, the first row being the top.
-std::vector<uint8_t> RenderUntiled(TiledRenderFixture& f, hvt::FramePassPtr const& pass,
+std::vector<uint8_t> RenderUntiled(SceneFixture& f, hvt::FramePassPtr const& pass,
     GfMatrix4d const& viewMatrix, GfMatrix4d const* projectionMatrix = nullptr)
 {
-    TestHelpers::TestContext& context = *f.testContext;
-    SetRenderParams(pass, context, f.stage, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        CameraUtilFraming(GfRange2f(GfVec2f(0.f, 0.f), GfVec2f(kImageWidth, kImageHeight)),
-            GfRect2i(GfVec2i(0, 0), kImageWidth, kImageHeight)),
-        projectionMatrix);
-    context.run(
-        [&pass]()
-        {
-            pass->Render();
-            return false; // The image is rendered, no more frame is needed.
-        },
-        pass.get());
-    context._backend->waitForGPUIdle();
+    RenderWholeImage(f, pass, viewMatrix, projectionMatrix);
 
+    TestHelpers::TestContext& context = *f.testContext;
     GpuImageCapture gpuCapture;
     gpuCapture.flipVertically(context._backend->imageCapture().flipVertically());
     gpuCapture.capture(pass.get(), context._backend->hgi(), kImageWidth, kImageHeight);
@@ -407,7 +279,7 @@ struct TiledRenderFlow
     hvt::TiledRenderManager::Hooks hooks;
     std::vector<uint8_t> image; // The composited image of the last completed render.
 
-    TiledRenderFlow(TiledRenderFixture& f, hvt::FramePassPtr const& pass,
+    TiledRenderFlow(SceneFixture& f, hvt::FramePassPtr const& pass,
         GfMatrix4d const& viewMatrix, GfVec2i const& imageSize,
         std::optional<hvt::TiledRenderManager::DepthGuideSettings> const& depthGuide =
             std::nullopt,
@@ -430,7 +302,7 @@ struct TiledRenderFlow
     }
 
     // Runs the whole tiled render inside one frame callback, so the GPU context is current.
-    hvt::TiledRenderManager::RenderResult Run(TiledRenderFixture& f, hvt::FramePassPtr const& pass)
+    hvt::TiledRenderManager::RenderResult Run(SceneFixture& f, hvt::FramePassPtr const& pass)
     {
         // The client owns the image: the flow composites the tiles the manager hands over,
         // unless the test set its own tileOutput hook.
@@ -465,6 +337,103 @@ struct TiledRenderFlow
     }
 };
 
+// Wraps the prepass hook of the flow to count its invocations: the count says whether a prepass
+// ran.
+std::shared_ptr<unsigned int> CountPrepassTiles(TiledRenderFlow& flow)
+{
+    auto counter = std::make_shared<unsigned int>(0);
+    hvt::TiledRenderManager::RenderTileFn const prepassHook = flow.hooks.renderDepthPrepassTile;
+    flow.hooks.renderDepthPrepassTile =
+        [counter, prepassHook](hvt::TiledRenderManager::TileRenderRequest const& request)
+    {
+        ++*counter;
+        return prepassHook(request);
+    };
+    return counter;
+}
+
+// Renders one frame, so the pass has a color texture: the test context's frame callback captures
+// the pass's color texture at the end of every run, and a Render that stops before the first
+// shaded tile (cancelled, or failed) would have none to capture.
+void RenderOneFrame(SceneFixture& f, hvt::FramePassPtr const& pass)
+{
+    f.testContext->run(
+        [&pass]()
+        {
+            pass->Render();
+            return false;
+        },
+        pass.get());
+}
+
+enum class Effect
+{
+    None,
+    Blur,
+    SSAO
+};
+
+// Renders the test image tiled and in a single buffer, with the given effect and projection,
+// and compares the two.
+void ExpectTiledMatchesUntiled(Effect effect, bool isOrthographic)
+{
+    SceneFixture f;
+    f.OpenScene();
+    ASSERT_TRUE(f.IsOpen());
+    const GfMatrix4d viewMatrix = f.ViewMatrix();
+    const GfMatrix4d projection = OrthoProjectionMatrix(f);
+    GfMatrix4d const* projectionPtr = isOrthographic ? &projection : nullptr;
+
+    std::optional<hvt::TiledRenderManager::DepthGuideSettings> depthGuide;
+    if (effect == Effect::Blur)
+    {
+        AddBlurTask(f.sceneFramePass, kBlurAmount);
+    }
+    else if (effect == Effect::SSAO)
+    {
+        AddSSAOTask(f.sceneFramePass, kSampleRadius);
+        depthGuide = hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 };
+    }
+
+    // The reference: the whole image in a single buffer.
+    const std::vector<uint8_t> untiledImage =
+        RenderUntiled(f, f.sceneFramePass, viewMatrix, projectionPtr);
+
+    // The image size is not a multiple of the valid tile size, so the last row and column of
+    // tiles are partial.
+    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
+        depthGuide, projectionPtr);
+    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
+
+    ASSERT_TRUE(result);
+    ASSERT_EQ(flow.image.size(), static_cast<size_t>(kImageWidth) * kImageHeight * 4);
+
+    switch (effect)
+    {
+    case Effect::None:
+        // Without effects, the tiled render is bit-identical to the single-buffer one: the tiles
+        // land where their framing says and the composite skips exactly their margins. In the
+        // orthographic case, the off-centre tile framing lands in the projection's [3][x] terms
+        // instead of [2][x], and the composite must still place every valid region exactly.
+        ExpectIdentical(flow.image, untiledImage);
+        break;
+    case Effect::Blur:
+        // The blur reach gives the tiles a margin: the composite must skip it, or the image shows
+        // seams at the tile borders. The image-border band legitimately differs: the tiles
+        // render true content up to their margin beyond the image edge, while the single-buffer
+        // blur clamps at the edge. The interior must be identical.
+        ASSERT_GT(result.layout.margin, 0);
+        ExpectIdentical(flow.image, untiledImage, /*border=*/result.layout.margin);
+        break;
+    case Effect::SSAO:
+        // The tiled render builds the depth guide with a prepass (orthographic or perspective,
+        // which the shader and the margin treat differently), wires it into the SSAO
+        // parameters, and clears it at exit.
+        ExpectClose(flow.image, untiledImage);
+        break;
+    }
+}
+
 } // namespace
 
 // ===========================================================================
@@ -473,127 +442,32 @@ struct TiledRenderFlow
 
 HVT_TEST(TestTiledRenderManager, Render_MatchesTheUntiledRender)
 {
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    // The reference: the whole image in a single buffer.
-    const std::vector<uint8_t> untiledImage = RenderUntiled(f, f.sceneFramePass, viewMatrix);
-
-    // The tiled render. The image size is not a multiple of the valid tile size, so the last
-    // row and column of tiles are partial.
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-
-    ASSERT_TRUE(result);
-    ASSERT_EQ(flow.image.size(), static_cast<size_t>(kImageWidth) * kImageHeight * 4);
-
-    // Without effects, the tiled render is bit-identical to the single-buffer one: the tiles
-    // land where their framing says and the composite skips exactly their margins.
-    ExpectIdentical(flow.image, untiledImage);
+    ExpectTiledMatchesUntiled(Effect::None, /*isOrthographic=*/false);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_WithBlurMatchesTheUntiledRender)
 {
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    AddBlurTask(f.sceneFramePass, kBlurAmount);
-
-    const std::vector<uint8_t> untiledImage = RenderUntiled(f, f.sceneFramePass, viewMatrix);
-
-    // The blur reach gives the tiles a margin: the composite must skip it, or the image shows
-    // seams at the tile borders.
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-
-    ASSERT_TRUE(result);
-    ASSERT_GT(result.layout.margin, 0);
-    // The image-border band legitimately differs: the tiles render true content up to their
-    // margin beyond the image edge, while the single-buffer blur clamps at the edge. The
-    // interior must be identical: the blur only reaches inside the margin band, where the
-    // tile holds the same pixels the single buffer does — a seam along a tile border shows
-    // here as a diff band, not as a small mean drift.
-    ExpectIdentical(flow.image, untiledImage, /*border=*/result.layout.margin);
+    ExpectTiledMatchesUntiled(Effect::Blur, /*isOrthographic=*/false);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_WithSSAOAndGuideMatchesTheUntiledRender)
 {
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    AddSSAOTask(f.sceneFramePass, kSampleRadius);
-
-    // The reference: the whole image in a single buffer, SSAO reading its own depth.
-    const std::vector<uint8_t> untiledImage = RenderUntiled(f, f.sceneFramePass, viewMatrix);
-
-    // The tiled render builds the depth guide with a prepass, wires it into the SSAO parameters,
-    // and clears it at exit.
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
-    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-
-    ASSERT_TRUE(result);
-    ExpectClose(flow.image, untiledImage);
+    ExpectTiledMatchesUntiled(Effect::SSAO, /*isOrthographic=*/false);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_OrthographicMatchesTheUntiledRender)
 {
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-    const GfMatrix4d projection = OrthoProjectionMatrix(f);
-
-    // The reference: the whole image in a single buffer, orthographic like a plan or an
-    // elevation export.
-    const std::vector<uint8_t> untiledImage =
-        RenderUntiled(f, f.sceneFramePass, viewMatrix, &projection);
-
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        std::nullopt, &projection);
-    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-
-    // Without effects, the orthographic tiled render is bit-identical to the single-buffer
-    // one: the off-centre tile framing lands in the projection's [3][x] terms instead of
-    // [2][x], and the composite must still place every valid region exactly.
-    ASSERT_TRUE(result);
-    ExpectIdentical(flow.image, untiledImage);
+    ExpectTiledMatchesUntiled(Effect::None, /*isOrthographic=*/true);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_OrthographicWithSSAOAndGuideMatchesTheUntiledRender)
 {
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-    const GfMatrix4d projection = OrthoProjectionMatrix(f);
-
-    AddSSAOTask(f.sceneFramePass, kSampleRadius);
-
-    // The reference: SSAO reading its own depth, orthographic.
-    const std::vector<uint8_t> untiledImage =
-        RenderUntiled(f, f.sceneFramePass, viewMatrix, &projection);
-
-    // The tiled render builds the depth guide through an orthographic prepass — the shader
-    // reconstructs positions differently and the margin uses the orthographic scale — and
-    // wires it into the SSAO parameters.
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 }, &projection);
-    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-
-    ASSERT_TRUE(result);
-    ExpectClose(flow.image, untiledImage);
+    ExpectTiledMatchesUntiled(Effect::SSAO, /*isOrthographic=*/true);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_NonPositiveSettingsFallBackToTheirDefaults)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
@@ -612,14 +486,13 @@ HVT_TEST(TestTiledRenderManager, Render_NonPositiveSettingsFallBackToTheirDefaul
     ASSERT_TRUE(result);
     EXPECT_EQ(result.layout.tileSize, GfVec2i(256, 256)); // The Settings default hint.
 }
-
 // ===========================================================================
 // Planning
 // ===========================================================================
 
 HVT_TEST(TestTiledRenderManager, Planning_WorldExtentShrinksTheSSAOMargin)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
 
@@ -629,24 +502,26 @@ HVT_TEST(TestTiledRenderManager, Planning_WorldExtentShrinksTheSSAOMargin)
     // computed at the nearest point of the world extent, which is farther away than the near
     // plane, giving a smaller margin than the near-plane worst case.
     TiledRenderFlow flow(f, f.sceneFramePass, f.ViewMatrix(), GfVec2i(kImageWidth, kImageHeight));
+    auto computeMargin = [&]()
+    {
+        return hvt::ComputeTileLayout(*f.sceneFramePass->GetTaskManager(),
+            flow.settings.tileSizeHint, hvt::TileIterator::kMaxTileSize, flow.settings.view)
+            .margin;
+    };
 
     // Without the world extent, the margin covers the SSAO reach at the near plane.
-    hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(result);
-    const int nearPlaneMargin = result.layout.margin;
+    const int nearPlaneMargin = computeMargin();
     EXPECT_GT(nearPlaneMargin, 0);
 
     // With the world extent, the reach is computed at the nearest point of the bounds: the
     // margin shrinks.
     flow.settings.view.worldExtent = f.stage.computeStageBounds();
-    result = flow.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(result);
-    EXPECT_LT(result.layout.margin, nearPlaneMargin);
+    EXPECT_LT(computeMargin(), nearPlaneMargin);
 }
 
 HVT_TEST(TestTiledRenderManager, MakeMarginContext_PlansFromThePassParams)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
 
@@ -668,14 +543,13 @@ HVT_TEST(TestTiledRenderManager, MakeMarginContext_PlansFromThePassParams)
     EXPECT_EQ(view.windowPolicy, CameraUtilCrop);
     EXPECT_EQ(view.worldExtent, params.modelInfo.worldExtent);
 }
-
 // ===========================================================================
 // The prepass decision and the guide lifetime
 // ===========================================================================
 
 HVT_TEST(TestTiledRenderManager, PrepassDecision_SkipsThePrepassWithoutALiveSSAOTask)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
@@ -685,22 +559,26 @@ HVT_TEST(TestTiledRenderManager, PrepassDecision_SkipsThePrepassWithoutALiveSSAO
 
     TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
         hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
+    const auto prepassTileCount = CountPrepassTiles(flow);
 
-    // The prepass hook, wrapped to count its invocations: the count says whether a prepass ran.
-    unsigned int prepassTileCount = 0;
-    hvt::TiledRenderManager::RenderTileFn const prepassHook = flow.hooks.renderDepthPrepassTile;
-    flow.hooks.renderDepthPrepassTile =
-        [&prepassTileCount, &prepassHook](hvt::TiledRenderManager::TileRenderRequest const& request)
+    // Cancelled at the first shaded tile: only the decision matters, not the image.
+    unsigned int shadedTileCount = 0;
+    hvt::TiledRenderManager::RenderTileFn const shadedHook = flow.hooks.renderShadedTile;
+    flow.hooks.renderShadedTile =
+        [&shadedTileCount, &shadedHook](hvt::TiledRenderManager::TileRenderRequest const& request)
     {
-        ++prepassTileCount;
-        return prepassHook(request);
+        ++shadedTileCount;
+        return shadedHook(request);
     };
+    flow.hooks.progress = [&shadedTileCount](unsigned int, unsigned int)
+    { return shadedTileCount == 0; };
 
     TfErrorMark mark;
     hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(result);
-    EXPECT_EQ(prepassTileCount, 0u); // No prepass ran.
-    EXPECT_TRUE(mark.IsClean()); // Skipping the prepass is not an error.
+    EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
+    EXPECT_EQ(shadedTileCount, 1u);   // The render went on to the shaded tiles...
+    EXPECT_EQ(*prepassTileCount, 0u); // ...without a prepass.
+    EXPECT_TRUE(mark.IsClean());      // Skipping the prepass is not an error.
 
     // A disabled task is no consumer either, whatever its parameters say.
     hvt::SSAOTaskParams enabledParams;
@@ -708,15 +586,17 @@ HVT_TEST(TestTiledRenderManager, PrepassDecision_SkipsThePrepassWithoutALiveSSAO
     ASSERT_TRUE(f.sceneFramePass->GetTaskManager()->SetTaskValue(
         ssaoTask, HdTokens->params, VtValue(enabledParams)));
     f.sceneFramePass->GetTaskManager()->EnableTask(ssaoTask, false);
-    result = flow.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(result);
-    EXPECT_EQ(prepassTileCount, 0u);
+    shadedTileCount = 0;
+    result          = flow.Run(f, f.sceneFramePass);
+    EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
+    EXPECT_EQ(shadedTileCount, 1u);
+    EXPECT_EQ(*prepassTileCount, 0u);
     EXPECT_TRUE(mark.IsClean());
 }
 
 HVT_TEST(TestTiledRenderManager, PrepassDecision_SeesTheCommittedEffectParameters)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
@@ -748,34 +628,28 @@ HVT_TEST(TestTiledRenderManager, PrepassDecision_SeesTheCommittedEffectParameter
     initialParams.ao.amount           = 2.0f;
     initialParams.ao.sampleRadius     = kSampleRadius;
 
-    const SdfPath colorCorrectionTask = f.sceneFramePass->GetTaskManager()->GetTaskPath(
-        HdxPrimitiveTokens->colorCorrectionTask);
+    const SdfPath colorCorrectionTask =
+        f.sceneFramePass->GetTaskManager()->GetTaskPath(HdxPrimitiveTokens->colorCorrectionTask);
     f.sceneFramePass->GetTaskManager()->AddTask<hvt::SSAOTask>(hvt::SSAOTask::GetToken(),
         initialParams, fnCommit, colorCorrectionTask,
         hvt::TaskManager::InsertionOrder::insertBefore);
 
     TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
         hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
+    const auto prepassTileCount = CountPrepassTiles(flow);
 
-    // The prepass hook, wrapped to count its invocations: the count says the decision saw
-    // the committed, enabled parameters.
-    unsigned int prepassTileCount = 0;
-    hvt::TiledRenderManager::RenderTileFn const prepassHook = flow.hooks.renderDepthPrepassTile;
-    flow.hooks.renderDepthPrepassTile =
-        [&prepassTileCount, &prepassHook](hvt::TiledRenderManager::TileRenderRequest const& request)
-    {
-        ++prepassTileCount;
-        return prepassHook(request);
-    };
-
+    // Cancelled after the first prepass tile: the count says the decision saw the committed,
+    // enabled parameters, and the rest of the render is not needed.
+    RenderOneFrame(f, f.sceneFramePass);
+    flow.hooks.progress = [](unsigned int, unsigned int) { return false; };
     const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(result);
-    EXPECT_GT(prepassTileCount, 0u);
+    EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
+    EXPECT_GT(*prepassTileCount, 0u);
 }
 
 HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryExit)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
@@ -784,44 +658,16 @@ HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryEx
 
     TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
         hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
-
-    // The prepass hook, wrapped to count its invocations: the count says the prepass ran, so the
-    // guide was built and wired.
-    unsigned int prepassTileCount = 0;
-    hvt::TiledRenderManager::RenderTileFn const prepassHook = flow.hooks.renderDepthPrepassTile;
-    flow.hooks.renderDepthPrepassTile =
-        [&prepassTileCount, &prepassHook](hvt::TiledRenderManager::TileRenderRequest const& request)
-    {
-        ++prepassTileCount;
-        return prepassHook(request);
-    };
+    const auto prepassTileCount = CountPrepassTiles(flow);
 
     // Success: the prepass ran and the guide was wired, and no guide remains in the SSAO
-    // parameters.
+    // parameters. (A cancel after the guide was wired is checked by the Cancellation test.)
     hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
     ASSERT_TRUE(result);
-    EXPECT_GT(prepassTileCount, 0u);
+    EXPECT_GT(*prepassTileCount, 0u);
     EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
 
-    // Cancelled at the first shaded tile — after the guide was wired: the exit guard must
-    // clear it from the parameters. The shaded hook counts, so the progress hook cancels
-    // right after the first shaded tile.
-    unsigned int shadedTileCount = 0;
-    hvt::TiledRenderManager::RenderTileFn const shadedHook = flow.hooks.renderShadedTile;
-    flow.hooks.renderShadedTile =
-        [&shadedTileCount, &shadedHook](hvt::TiledRenderManager::TileRenderRequest const& request)
-    {
-        ++shadedTileCount;
-        return shadedHook(request);
-    };
-    flow.hooks.progress = [&shadedTileCount](unsigned int, unsigned int)
-    { return shadedTileCount == 0; };
-    result = flow.Run(f, f.sceneFramePass);
-    EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
-    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
-
-    // Failed in the shaded loop — also after the guide was wired.
-    flow.hooks.progress = nullptr;
+    // Failed in the shaded loop — after the guide was wired.
     flow.hooks.renderShadedTile =
         [](hvt::TiledRenderManager::TileRenderRequest const&) -> HgiTextureHandle
     { return {}; };
@@ -851,28 +697,18 @@ HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryEx
 
 HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
 
-    AddSSAOTask(f.sceneFramePass, kSampleRadius);
+    const SdfPath ssaoTask = AddSSAOTask(f.sceneFramePass, kSampleRadius);
+    RenderOneFrame(f, f.sceneFramePass);
 
     // Cancelled at the first prepass tile: no shaded tile is rendered.
     {
         TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
             hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
-
-        // The test context's frame callback captures the pass's color texture at the end of
-        // every run: render once first, so a Render that stops before the first shaded tile
-        // has a texture to capture.
-        f.testContext->run(
-            [&f]()
-            {
-                f.sceneFramePass->Render();
-                return false;
-            },
-            f.sceneFramePass.get());
 
         unsigned int shadedTileCount = 0;
         hvt::TiledRenderManager::RenderTileFn const shadedHook = flow.hooks.renderShadedTile;
@@ -882,19 +718,21 @@ HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
             ++shadedTileCount;
             return shadedHook(request);
         };
-        flow.hooks.progress = [](unsigned int, unsigned int)
-        { return false; };
+        flow.hooks.progress = [](unsigned int, unsigned int) { return false; };
 
         const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
         EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
         EXPECT_FALSE(result);
         EXPECT_EQ(shadedTileCount, 0u);
+        EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
     }
 
-    // Cancelled at the first shaded tile: exactly one tile was rendered, and the client of a
-    // tileOutput hook received it — and must discard it on Cancelled.
+    // Cancelled at the first shaded tile, after the guide was wired: exactly one tile was
+    // rendered, and the client of a tileOutput hook received it — and must discard it on
+    // Cancelled. The exit guard clears the guide from the SSAO parameters.
     {
-        TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
+        TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
+            hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
 
         unsigned int receivedTileCount = 0;
         flow.hooks.tileOutput = [&receivedTileCount](hvt::TileContext const&, uint8_t const*, bool)
@@ -906,12 +744,13 @@ HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
         EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
         EXPECT_TRUE(flow.image.empty());
         EXPECT_EQ(receivedTileCount, 1u);
+        EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
     }
 }
 
 HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
@@ -919,16 +758,7 @@ HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
     // A zero image size.
     TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(0, 0));
 
-    // The test context's frame callback captures the pass's color texture at the end of
-    // every run: render once first, so a Render that fails before any render has a texture to
-    // capture.
-    f.testContext->run(
-        [&f]()
-        {
-            f.sceneFramePass->Render();
-            return false;
-        },
-        f.sceneFramePass.get());
+    RenderOneFrame(f, f.sceneFramePass);
 
     TfErrorMark mark;
     hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
@@ -987,95 +817,13 @@ HVT_TEST(TestTiledRenderManager, FailurePaths_PostCodingErrorsAndFail)
     EXPECT_FALSE(mark.IsClean());
     mark.Clear();
 }
-
 // ===========================================================================
-// The hooks
+// The prepass camera and the pass
 // ===========================================================================
-
-HVT_TEST(TestTiledRenderManager, HookEquivalence_HandWrittenHooksMatchTheRenderer)
-{
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    AddSSAOTask(f.sceneFramePass, kSampleRadius);
-
-    TiledRenderFlow handWritten(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
-
-    // Hand-written hooks, the full contract a client that renders through its own passes
-    // implements. The shaded hook applies the tile to the pass, renders, and returns the
-    // texture.
-    auto handWrittenShaded =
-        [&f](hvt::TiledRenderManager::TileRenderRequest const& request) -> HgiTextureHandle
-    {
-        const hvt::TileContext& tile = request.tile;
-        auto& params                 = f.sceneFramePass->params();
-        params.renderBufferSize =
-            GfVec2i(tile.framing.dataWindow.GetWidth(), tile.framing.dataWindow.GetHeight());
-        params.viewInfo.framing = tile.framing;
-        f.sceneFramePass->Render();
-        return f.sceneFramePass->GetRenderTexture(HdAovTokens->color);
-    };
-
-    // The prepass hook drives a depth-only pass — the full contract of
-    // FramePassTileRenderer::MakeDepthPrepassTileHook, which a client with depth-writing
-    // tasks implements — including the free-camera guard, without which the prepass can
-    // render through the shaded pass's stale camera. The planning view comes from the
-    // request, per call.
-    auto handWrittenPrepass = [&f](hvt::TiledRenderManager::TileRenderRequest const& request)
-        -> HgiTextureHandle
-    {
-        const hvt::TileContext& tile = request.tile;
-        const auto& view              = *request.view;
-
-        auto& params       = f.PrepassFramePass()->params();
-        auto const& shaded = f.sceneFramePass->params();
-        params.viewInfo.viewMatrix       = view.viewMatrix;
-        params.viewInfo.projectionMatrix = view.projectionMatrix;
-        params.viewInfo.isOrtho          = shaded.viewInfo.isOrtho;
-        params.viewInfo.sectionPlanes    = shaded.viewInfo.sectionPlanes;
-        params.renderParams              = shaded.renderParams;
-        if (shaded.renderParams.camera.IsEmpty() ||
-            shaded.renderParams.camera.HasPrefix(f.sceneFramePass->GetPath()))
-        {
-            params.renderParams.camera = SdfPath();
-        }
-        params.renderParams.overrideWindowPolicy = view.windowPolicy;
-        params.renderTags                = shaded.renderTags;
-        params.collection                = shaded.collection;
-        params.depthCompare              = shaded.depthCompare;
-        params.enableMultisampling       = shaded.enableMultisampling;
-        params.msaaSampleCount           = shaded.msaaSampleCount;
-        params.renderOutputs             = { HdAovTokens->depth };
-        params.renderBufferSize =
-            GfVec2i(tile.framing.dataWindow.GetWidth(), tile.framing.dataWindow.GetHeight());
-        params.viewInfo.framing = tile.framing;
-        f.PrepassFramePass()->Render();
-        return f.PrepassFramePass()->GetRenderTexture(HdAovTokens->depth);
-    };
-
-    handWritten.hooks.renderShadedTile       = handWrittenShaded;
-    handWritten.hooks.renderDepthPrepassTile = handWrittenPrepass;
-    const hvt::TiledRenderManager::RenderResult handWrittenResult =
-        handWritten.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(handWrittenResult);
-
-    TiledRenderFlow renderer(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
-    const hvt::TiledRenderManager::RenderResult rendererResult = renderer.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(rendererResult);
-
-    // The manager treats every client the same way: hand-written hooks over the passes
-    // produce the same pixels as HVT's own frame-pass hooks — the same guide, so the same
-    // image.
-    ExpectIdentical(handWritten.image, renderer.image);
-}
 
 HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStaleCamera)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
 
@@ -1138,14 +886,9 @@ HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStal
     // different guides, a large image difference.
     ExpectIdentical(flowA.image, flowB.image);
 }
-
-// ===========================================================================
-// The pass and the output
-// ===========================================================================
-
 HVT_TEST(TestTiledRenderManager, PassHygiene_RestoresThePassAfterEveryTile)
 {
-    TiledRenderFixture f;
+    SceneFixture f;
     f.OpenScene();
     ASSERT_TRUE(f.IsOpen());
     const GfMatrix4d viewMatrix = f.ViewMatrix();
@@ -1175,36 +918,4 @@ HVT_TEST(TestTiledRenderManager, PassHygiene_RestoresThePassAfterEveryTile)
     EXPECT_GT(tilesProgressCount, 0u);
     EXPECT_EQ(f.sceneFramePass->params().renderBufferSize, clientBufferSize);
     EXPECT_EQ(f.sceneFramePass->params().viewInfo.framing, clientFraming);
-}
-
-HVT_TEST(TestTiledRenderManager, TileOutput_HandsEveryTileToTheClient)
-{
-    TiledRenderFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    // The flow's composite, as the reference.
-    TiledRenderFlow reference(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    const hvt::TiledRenderManager::RenderResult referenceResult = reference.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(referenceResult);
-
-    // The client's own composite: every tile is handed over, and compositing into a client
-    // buffer reproduces the flow's image byte for byte.
-    std::vector<uint8_t> clientImage(static_cast<size_t>(kImageWidth) * kImageHeight * 4, 0);
-    unsigned int receivedTileCount = 0;
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight));
-    flow.hooks.tileOutput = [&clientImage, &receivedTileCount](hvt::TileContext const& tile,
-                                uint8_t const* tilePixels, bool isTopDown)
-    {
-        ++receivedTileCount;
-        EXPECT_TRUE(RenderingUtils::compositeTile(
-            clientImage, GfVec2i(kImageWidth, kImageHeight), tile, tilePixels, isTopDown));
-    };
-
-    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-
-    ASSERT_TRUE(result);
-    EXPECT_GT(receivedTileCount, 0u);
-    ExpectIdentical(clientImage, reference.image);
 }

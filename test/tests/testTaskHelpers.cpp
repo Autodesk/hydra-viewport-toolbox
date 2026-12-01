@@ -13,6 +13,8 @@
 // limitations under the License.
 
 #include <hvt/tasks/ambientOcclusion.h>
+#include <RenderingFramework/FakeTexture.h>
+
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/blurTask.h>
 #include <hvt/tasks/composeTask.h>
@@ -52,6 +54,7 @@
 #include <limits>
 #include <memory>
 
+using TestSupport::FakeTexture;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 // ===========================================================================
@@ -383,18 +386,6 @@ TEST(TestTask, SSAOTaskParams_Inequality_DifferentView)
 namespace
 {
 
-// A texture object that owns no GPU resource, so a valid texture handle can be put in task
-// parameters without a GPU context.
-class FakeTexture : public HgiTexture
-{
-public:
-    FakeTexture() : HgiTexture(HgiTextureDesc()) {}
-
-    size_t GetByteSizeOfResource() const override { return 0; }
-    uint64_t GetRawResource() const override { return 0; }
-    HgiTextureUsage SubmitLayoutChange(HgiTextureUsage /* newLayout */) override { return 0; }
-};
-
 // A depth guide that does not own its (fake) texture: there is no Hgi to destroy it.
 hvt::DepthGuidePtr MakeFakeDepthGuide(FakeTexture& texture, int scale = 4)
 {
@@ -404,19 +395,16 @@ hvt::DepthGuidePtr MakeFakeDepthGuide(FakeTexture& texture, int scale = 4)
 
 } // anonymous namespace
 
-TEST(TestTask, SSAOTaskParams_DepthGuideDefaults)
-{
-    // No guide, at full resolution, by default i.e., the untiled behavior.
-    const hvt::SSAOTaskParams params {};
-    EXPECT_FALSE(params.depthGuide);
-}
-
 TEST(TestTask, SSAOTaskParams_Inequality_DifferentDepthGuide)
 {
     FakeTexture texture;
     const hvt::DepthGuidePtr guide = MakeFakeDepthGuide(texture);
     hvt::SSAOTaskParams a;
     hvt::SSAOTaskParams b;
+
+    // No guide by default i.e., the untiled behavior.
+    EXPECT_FALSE(a.depthGuide);
+
     b.depthGuide = guide;
     EXPECT_NE(a, b);
 
@@ -646,7 +634,7 @@ TEST(TestTask, SSAOTask_ComputeRequiredMargin_PerspectiveWorldExtent)
     EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, false))), 167);
 }
 
-TEST(TestTask, SSAOTask_ComputeRequiredMargin_Orthographic)
+TEST(TestTask, SSAOTask_ComputeRequiredMargin_OrthographicIgnoresDepth)
 {
     hvt::SSAOTask task(nullptr, SdfPath("/testSSAOTask"));
     hvt::ScreenSpaceKernelEffect::MarginContext context =
@@ -657,9 +645,11 @@ TEST(TestTask, SSAOTask_ComputeRequiredMargin_Orthographic)
     EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, false))), 101);
     EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, true))), 109);
 
-    // The reach does not depend on the depth, so the scene bounds do not change it.
-    context.worldExtent = GfRange3d(GfVec3d(-1.0, -1.0, -50.0), GfVec3d(1.0, 1.0, -40.0));
-    EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, false))), 101);
+    // The scene bounds do not change it either.
+    hvt::ScreenSpaceKernelEffect::MarginContext boundedContext = context;
+    boundedContext.worldExtent = GfRange3d(GfVec3d(-1.0, -1.0, -50.0), GfVec3d(1.0, 1.0, -40.0));
+    EXPECT_EQ(
+        task.ComputeRequiredMargin(boundedContext, VtValue(MakeSSAOParams(2.001f, false))), 101);
 }
 
 TEST(TestTask, SSAOTask_ComputeRequiredMargin_ScreenSampleRadius)

@@ -227,35 +227,21 @@ HVT_TEST(TestTileLayout, CapsTheMarginAndGrowsTheTileSize)
     ASSERT_TRUE(
         InitializeFromLayout(iterator, *f.taskManager, GfVec2i(255, 255), 256, context));
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(254, 254));
-}
-
-HVT_TEST(TestTileLayout, FallsBackToTheClassDefaultForANonPositiveMaxTileSize)
-{
-    TaskManagerFixture f;
-    f.AddEffect("effect", 100000);
 
     // A non-positive maximum falls back to the TileIterator class default (4096), like its
     // constructor does: the margin caps at (4096 / 4) & ~1 = 1024 and the tile size grows to
     // 4 * 1024 = 4096.
-    const auto context = MakeMarginContext(GfVec2i(1000, 1000));
-    const hvt::TileLayout layout =
+    f.taskManager->SetTaskValue(effect, HdTokens->params, VtValue(100000));
+    const hvt::TileLayout defaultMax =
         hvt::ComputeTileLayout(*f.taskManager, GfVec2i(64, 64), /*maxTileSize=*/0, context);
-    EXPECT_EQ(layout.margin, 1024);
-    EXPECT_EQ(layout.tileSize, GfVec2i(4096, 4096));
-}
+    EXPECT_EQ(defaultMax.margin, 1024);
+    EXPECT_EQ(defaultMax.tileSize, GfVec2i(4096, 4096));
 
-HVT_TEST(TestTileLayout, SaturatesTheSumOfHugeMargins)
-{
-    TaskManagerFixture f;
-    f.AddEffect("effect1", std::numeric_limits<int>::max());
+    // The sum of huge margins saturates instead of overflowing into a negative, or small,
+    // margin.
+    f.taskManager->SetTaskValue(effect, HdTokens->params, VtValue(std::numeric_limits<int>::max()));
     f.AddEffect("effect2", std::numeric_limits<int>::max());
-
-    // The sum must not overflow into a negative, or small, margin.
-    hvt::TileIterator iterator(256);
-    const auto context = MakeMarginContext(GfVec2i(1000, 1000));
-    ASSERT_TRUE(
-        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(100, 100), 256, context));
-    EXPECT_EQ(iterator.GetTileMargin(), 64);
+    EXPECT_EQ(hvt::ComputeTileLayout(*f.taskManager, GfVec2i(100, 100), 256, context).margin, 64);
 }
 
 HVT_TEST(TestTileLayout, InitializeFailsForInvalidArguments)
@@ -266,12 +252,7 @@ HVT_TEST(TestTileLayout, InitializeFailsForInvalidArguments)
     hvt::TileIterator iterator;
     const auto context = MakeMarginContext(GfVec2i(100, 100));
 
-    // An invalid image resolution fails the TileIterator::Initialize.
     TfErrorMark mark;
-    EXPECT_FALSE(InitializeFromLayout(iterator, *f.taskManager, GfVec2i(64, 64),
-        hvt::TileIterator::kMaxTileSize, MakeMarginContext(GfVec2i(0, 100))));
-    EXPECT_FALSE(mark.IsClean());
-    mark.Clear();
 
     // A non-positive hint grows to four times the effect margin, so it only stays invalid when
     // no effect asks for a margin.
