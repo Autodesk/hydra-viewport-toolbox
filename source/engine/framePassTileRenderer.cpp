@@ -123,7 +123,7 @@ TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeDepthPrepassTileHook
             }
         }
 
-        // The prepass must resolve the same depth the SSAO raw pass reads: the view from the
+        // The prepass must resolve the same depth the shaded pass renders: the view from the
         // request, everything depth-related from the shaded pass — refreshed at every tile,
         // so a render with another camera or other depth inputs builds the guide correctly.
         FramePassParams& params       = _depthPrepassPass->params();

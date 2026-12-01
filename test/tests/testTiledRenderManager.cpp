@@ -155,8 +155,8 @@ struct TiledRenderFixture
         return prepassFramePass;
     }
 
-    // The asymmetric view of the how-tos: the default framing of the test scene is symmetric,
-    // so a mirrored or misplaced tile would not change the image otherwise.
+    // An asymmetric view: the default framing of the test scene is symmetric, so a mirrored or
+    // misplaced tile would not change the image otherwise.
     GfMatrix4d ViewMatrix() const
     {
         const double shift = stage.computeStageBounds().GetSize().GetLength() * 0.1;
@@ -193,7 +193,7 @@ void SetRenderParams(hvt::FramePassPtr const& pass, TestHelpers::TestContext& co
 
     params.viewInfo.viewMatrix = viewMatrix;
     // The stage's perspective projection by default, or an explicit one (the orthographic
-    // tests). The ortho flag follows the matrix, classified like the camera pipeline does.
+    // tests). The ortho flag follows the matrix.
     params.viewInfo.projectionMatrix =
         projectionMatrix ? *projectionMatrix : stage.projectionMatrix();
     GfCamera classifier;
@@ -257,8 +257,8 @@ std::vector<uint8_t> RenderUntiled(TiledRenderFixture& f, hvt::FramePassPtr cons
 // Compares a tiled image with its single-buffer reference within the tolerance of the
 // depth-guide parity test: the framing-scaled projection rounds differently in a tile buffer
 // and a single buffer, so at a few silhouette pixels the depth flips by one quantization step,
-// which an effect like SSAO amplifies into a small color difference (measured by
-// testDepthGuideBuilder: a mean difference of ~0.05 and ~0.1% of pixels above 8/255). A real
+// which an effect like SSAO amplifies into a small color difference (measured: a mean
+// difference of ~0.05 and ~0.1% of pixels above 8/255). A real
 // defect e.g. a seam, a misplaced tile or a wrong guide shows as diff bands along the tile
 // borders, orders of magnitude above these bounds.
 // \param border The image-border band, in pixels, to exclude from the comparison: a tiled
@@ -396,8 +396,7 @@ bool SSAOParamsHoldNoGuide(hvt::FramePassPtr const& pass, SdfPath const& ssaoTas
 }
 
 // The standard tiled-render flow over a shaded pass: HVT's own frame-pass hooks, the manager,
-// and one frame callback. Tests customize settings and hooks before Run, and read the manager
-// for introspection afterwards.
+// and one frame callback. Tests customize settings and hooks before Run.
 struct TiledRenderFlow
 {
     hvt::FramePassTileRenderer tiles;
@@ -601,9 +600,9 @@ HVT_TEST(TestTiledRenderManager, Planning_WorldExtentShrinksTheSSAOMargin)
 
     AddSSAOTask(f.sceneFramePass, kSampleRadius);
 
-    // The shifted view of the how-tos, so the scene lies well in front of the camera: the
-    // SSAO reach is computed at the nearest point of the world extent, which is farther away
-    // than the near plane, giving a smaller margin than the near-plane worst case.
+    // The shifted view, so the scene lies well in front of the camera: the SSAO reach is
+    // computed at the nearest point of the world extent, which is farther away than the near
+    // plane, giving a smaller margin than the near-plane worst case.
     TiledRenderFlow flow(f, f.sceneFramePass, f.ViewMatrix(), GfVec2i(kImageWidth, kImageHeight));
 
     // Without the world extent, the margin covers the SSAO reach at the near plane.
@@ -960,8 +959,9 @@ HVT_TEST(TestTiledRenderManager, HookEquivalence_HandWrittenHooksMatchTheRendere
     TiledRenderFlow handWritten(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
         hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
 
-    // Hand-written hooks, the full contract a client like Revit/ARG implements over its own
-    // passes. The shaded hook applies the tile to the pass, renders, and returns the texture.
+    // Hand-written hooks, the full contract a client that renders through its own passes
+    // implements. The shaded hook applies the tile to the pass, renders, and returns the
+    // texture.
     auto handWrittenShaded =
         [&f](hvt::TiledRenderManager::TileRenderRequest const& request) -> HgiTextureHandle
     {
@@ -1057,11 +1057,11 @@ HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStal
 
     // Both passes render one interactive frame first, so they start the export in the same
     // state: the SSAO commit function reads renderParams.camera, which GetRenderTasks only
-    // writes during a render, so a pass's first render would otherwise see an empty camera
-    // (the commit contract of ComputeTileLayout). The first pass renders the frame with
-    // view A: its free camera then holds view A, the stale view its prepass must not use. The
-    // second pass renders it with view B, the export view: its own camera is not stale, so
-    // only the first pass's prepass can go wrong.
+    // writes during a render, so a pass's first render would otherwise see an empty camera.
+    // The first pass renders the frame with view A: its free camera then holds view A, the
+    // stale view its prepass must not use. The second pass renders it with view B, the
+    // export view: its own camera is not stale, so only the first pass's prepass can go
+    // wrong.
     renderOneFrame(viewA);
     AddSSAOTask(f.sceneFramePass, kSampleRadius);
 

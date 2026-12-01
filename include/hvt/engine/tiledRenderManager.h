@@ -74,9 +74,9 @@ class TaskManager;
 /// pixels to a client hook, for client-managed composition.
 ///
 /// The manager owns the sequence, not the rendering. Clients sit on layers above the frame
-/// pass — Revit/ARG draws through RhSceneRendererUnit::draw(), on its own engine — so every
-/// render goes through a client hook that returns the texture it rendered, and the task manager
-/// is the planning handle: it carries the effects, their commit functions and the guide wiring.
+/// pass and render through their own engine, so every render goes through a client hook that
+/// returns the texture it rendered, and the task manager is the planning handle: it carries
+/// the effects, their commit functions and the guide wiring.
 /// HVT's own clients render through the same hooks, filled from FramePassTileRenderer; the
 /// manager itself never drives a frame pass. Everything on the frame pass params (lights,
 /// material, ambient, section planes, AOVs, color space, background, presentation) stays the
@@ -150,8 +150,8 @@ public:
     /// Renders one tile through the client's rendering architecture and returns the texture
     /// it rendered into: the resolved color AOV for a shaded tile, the resolved depth AOV for
     /// a prepass tile. The manager reads back and reduces that texture — never
-    /// FramePass::GetRenderTexture, which only sees the frame pass's own engine, while
-    /// clients like Revit render on theirs (RhViewportPipeline::draw / getTargetTexture).
+    /// FramePass::GetRenderTexture, which only sees the frame pass's own engine, while a
+    /// client may render on its own.
     /// The tile must be rendered with tile.framing whenever a post-processing effect or the
     /// guide is active: SSAO addresses the guide and keys its sampling pattern on the
     /// full-image framing (ssaoTask.cpp). The manager waits for the GPU after the callback
@@ -221,9 +221,8 @@ public:
         RenderTileFn renderShadedTile;
         /// Renders one depth-only prepass tile through the client's architecture and returns
         /// the resolved depth texture. Required when a guide is built: clients whose
-        /// architecture adds depth-writing tasks a preset pass would not run (e.g. Revit's
-        /// DirectContext3D) render the prepass through their own draw path, which also sets
-        /// what their tasks need (RhDirectContextTask::SetCurrentScene).
+        /// architecture adds depth-writing tasks a preset pass would not run render the
+        /// prepass through their own draw path, which also sets what those tasks need.
         RenderTileFn renderDepthPrepassTile;
         /// Called with each tile's pixels; switches the manager to client-managed composition
         /// (see TileOutputFn).

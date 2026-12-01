@@ -96,8 +96,7 @@ bool TileCompositor::CompositeTile(TileContext const& tile, uint8_t const* tileP
         return true; // An empty tile contributes nothing.
     }
 
-    // The margin the framing implies: the display window minimum is (margin - tile min), the
-    // same derivation as DepthGuideBuilder::AccumulateTile.
+    // The margin the framing implies: the display window minimum is (margin - tile min).
     const int marginX = static_cast<int>(std::lround(tile.framing.displayWindow.GetMin()[0])) +
         tile.minCoordinate[0];
     const int marginY = static_cast<int>(std::lround(tile.framing.displayWindow.GetMin()[1])) +
@@ -110,7 +109,7 @@ bool TileCompositor::CompositeTile(TileContext const& tile, uint8_t const* tileP
     }
 
     // A tile from an iterator built for another image size or margin would read or write out
-    // of bounds; this is a public API, so validate like DepthGuideBuilder::AccumulateTile.
+    // of bounds; this is a public API, so validate.
     if (tile.minCoordinate[0] < 0 || tile.minCoordinate[1] < 0 ||
         tile.maxCoordinate[0] > _imageSize[0] || tile.maxCoordinate[1] > _imageSize[1])
     {
@@ -137,7 +136,7 @@ bool TileCompositor::CompositeTile(TileContext const& tile, uint8_t const* tileP
 
     // The valid region of the tile, in the row order of tilePixels: the image is top-down, so
     // on a backend whose textures store the bottom row first the source rows are mirrored,
-    // not just offset — the same per-row flip as the how-to's composite loop.
+    // not just offset.
     for (int row = 0; row < validH; ++row)
     {
         const int srcRow = isTopDownRowOrder ? margin + row : tileH - 1 - margin - row;

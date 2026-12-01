@@ -447,13 +447,11 @@ DepthGuidePtr DepthGuideBuilder::GetGuide() const
 
 void DepthGuideBuilder::Reset()
 {
-    // Only releases the builder's reference: a guide handed out stays alive with its holders.
     _ResetGuide();
 }
 
 void DepthGuideBuilder::_ResetGuide()
 {
-    // Only releases the builder's reference: a guide handed out stays alive with its holders.
     _guide.reset();
     _guideTexture      = HgiTextureHandle();
     _scale             = 0;

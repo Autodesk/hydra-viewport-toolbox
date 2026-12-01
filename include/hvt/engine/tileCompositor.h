@@ -39,8 +39,7 @@ struct TiledImage
 
 /// Composites the valid regions of rendered tiles into one full-resolution image: the margin
 /// band of each tile is skipped, the valid region lands at the tile's full-image position, and
-/// the row order of the backend's textures is handled. The orientation subtleties that took
-/// bug fixes to get right live here, once.
+/// the row order of the backend's textures is handled.
 class HVT_API TileCompositor
 {
 public:

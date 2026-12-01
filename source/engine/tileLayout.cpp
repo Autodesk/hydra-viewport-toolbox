@@ -38,8 +38,8 @@ TileLayout ComputeTileLayout(TaskManager& taskManager, GfVec2i const& tileSizeHi
     // A non-positive maximum falls back to the TileIterator class default, like its constructor.
     maxTileSize = maxTileSize > 0 ? maxTileSize : TileIterator::kMaxTileSize;
 
-    // Run the task commit functions first, so the values they set are seen below — the same
-    // call FramePass::Render() makes before executing tasks, with no GPU side effect.
+    // Run the task commit functions first, so the values they set are seen below — with no
+    // GPU side effect.
     taskManager.CommitTaskValues(TaskFlagsBits::kExecutableBit);
 
     // Ask each post-processing effect for the margin it needs, with its parameters as stored in

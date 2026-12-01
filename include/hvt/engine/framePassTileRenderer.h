@@ -26,9 +26,9 @@ namespace HVT_NS
 class FramePass;
 
 /// The frame-pass implementation of the tiled render hooks, for clients that render with the
-/// frame passes themselves — the plain-HVT counterpart to a client like Revit/ARG, which
-/// renders through its own layers. Everything HVT-specific about driving a frame pass for a
-/// tiled render lives here, once: the manager itself only ever calls the hooks.
+/// frame passes themselves, rather than through their own layers above them. Everything
+/// HVT-specific about driving a frame pass for a tiled render lives here, once: the manager
+/// itself only ever calls the hooks.
 ///
 /// The shaded-tile hook sets the tile framing and render buffer size on the shaded pass,
 /// renders, and returns the pass's resolved color texture; the pass's framing and render

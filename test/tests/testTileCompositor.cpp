@@ -347,8 +347,7 @@ TEST(TestTileCompositor, CopiesAndMovesCompositeIntoTheirOwnImage)
         MakeTilePixels(kTileSize, kTileSize, /*isTopDown=*/true);
 
     // A half-composited owning compositor, then a copy and a move of it: each must hold its
-    // own image. The owning writer once captured `this`, so a copy composited into the
-    // original's pixels and a move into a released vector.
+    // own image.
     hvt::TileCompositor original(GfVec2i(kImageWidth, kImageHeight));
     const hvt::TileContext firstTile = iterator.GetTile(0, 0);
     ASSERT_TRUE(
@@ -431,8 +430,8 @@ TEST(TestTileCompositor, RowWriter_WritesAtTheClientStride)
     std::vector<uint8_t> const tilePixels =
         MakeTilePixels(kTileSize, kTileSize, /*isTopDown=*/true);
 
-    // A padded-stride destination, like Revit's ARasterImageBuffer: each row is wider than the
-    // image by 16 bytes of padding.
+    // A padded-stride destination, as client image containers can be: each row is wider than
+    // the image by 16 bytes of padding.
     constexpr int64_t kStride = static_cast<int64_t>(kImageWidth) * 4 + 16;
     std::vector<uint8_t> clientBuffer(static_cast<size_t>(kStride) * kImageHeight, kCanary);
     hvt::TileCompositor writer(GfVec2i(kImageWidth, kImageHeight),

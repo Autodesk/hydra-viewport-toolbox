@@ -159,8 +159,8 @@ struct SceneFixture
     // True once the scene is open and the frame passes created.
     bool IsOpen() const { return static_cast<bool>(sceneFramePass); }
 
-    // The asymmetric view of the how-tos: the default framing of the test scene is symmetric,
-    // so a mirrored or misplaced tile would not change the image otherwise.
+    // An asymmetric view: the default framing of the test scene is symmetric, so a mirrored or
+    // misplaced tile would not change the image otherwise.
     GfMatrix4d ViewMatrix() const
     {
         const double shift = stage.computeStageBounds().GetSize().GetLength() * 0.1;
@@ -205,8 +205,7 @@ void renderTile(TestHelpers::TestContext& context, TestHelpers::TestStage& stage
     context._backend->waitForGPUIdle();
 }
 
-// The prepass callback of the tests: renders the tile through the test context, like the shaded
-// tiles of the how-tos.
+// The prepass callback of the tests: renders the tile through the test context.
 hvt::DepthGuideBuilder::RenderTileFn MakeRenderTileFn(TestHelpers::TestContext& context,
     TestHelpers::TestStage& stage, hvt::FramePassPtr const& sceneFramePass,
     GfMatrix4d const& viewMatrix)
@@ -582,12 +581,12 @@ HVT_TEST(TestDepthGuideBuilder, Build_MatchesAMinReduceOfTheUntiledDepth)
 
         ASSERT_EQ(guide.size(), expected.size());
 
-        // The swept guide equals a min-reduce of the untiled depth, up to one quantization step
-        // of the depth buffer: the prepass tiles and the untiled render rasterize through
-        // different projection matrices (the framing scales the projection to the buffer), so
-        // the interpolated depth of a handful of pixels falls on the other side of a 24-bit
-        // quantization boundary. A min is exact, so any larger difference would be a real
-        // defect e.g. a misplaced tile or a wrong block.
+        // The prepass-built guide equals a min-reduce of the untiled depth, up to one
+        // quantization step of the depth buffer: the prepass tiles and the untiled render
+        // rasterize through different projection matrices (the framing scales the projection
+        // to the buffer), so the interpolated depth of a handful of pixels falls on the other
+        // side of a 24-bit quantization boundary. A min is exact, so any larger difference
+        // would be a real defect e.g. a misplaced tile or a wrong block.
         float maxDiff    = 0.0f;
         size_t diffCount = 0;
         for (size_t i = 0; i < guide.size(); ++i)

@@ -60,8 +60,8 @@ void WaitForGpu(Hgi* hgi)
     hgi->SubmitCmds(blitCmds.get(), HgiSubmitWaitTypeWaitUntilCompleted);
 }
 
-// Converts a read-back texture buffer to 8-bit RGBA with the same rounding as the test
-// framework's capture, so the pixels match the existing baselines.
+// Converts a read-back texture buffer to 8-bit RGBA. The rounding is the pixel contract: the
+// image baselines — and any pixel comparison of the tiled output — are pinned to it.
 bool ConvertToRGBA8(std::vector<uint8_t> const& src, size_t pixelCount, HgiFormat srcFormat,
     std::vector<uint8_t>& rgba)
 {
@@ -290,8 +290,6 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
     // values they set. ComputeTileLayout flushes again; the commit functions are idempotent.
     _taskManager->CommitTaskValues(TaskFlagsBits::kExecutableBit);
 
-    // The guide this render wires is cleared from the SSAO parameters on every exit path, and
-    // the builder's reference is released.
     GuideGuard guideGuard;
     guideGuard.taskManager = _taskManager;
     guideGuard.builder     = _builder.get();

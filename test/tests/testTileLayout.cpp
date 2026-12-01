@@ -125,8 +125,7 @@ hvt::ScreenSpaceKernelEffect::MarginContext MakeMarginContext(GfVec2i const& ima
 }
 
 // Computes the tile layout for the effects of the task manager, then initializes the iterator
-// with it — the composition that replaces the removed task-driven TileIterator::Initialize.
-// The iterator must be constructed with the same maximum tile size.
+// with it. The iterator must be constructed with the same maximum tile size.
 bool InitializeFromLayout(hvt::TileIterator& iterator, hvt::TaskManager& taskManager,
     GfVec2i const& tileSizeHint, int maxTileSize,
     hvt::ScreenSpaceKernelEffect::MarginContext const& context)
@@ -267,8 +266,7 @@ HVT_TEST(TestTileLayout, InitializeFailsForInvalidArguments)
     hvt::TileIterator iterator;
     const auto context = MakeMarginContext(GfVec2i(100, 100));
 
-    // An invalid image resolution fails the TileIterator::Initialize, like the task-driven
-    // overload did.
+    // An invalid image resolution fails the TileIterator::Initialize.
     TfErrorMark mark;
     EXPECT_FALSE(InitializeFromLayout(iterator, *f.taskManager, GfVec2i(64, 64),
         hvt::TileIterator::kMaxTileSize, MakeMarginContext(GfVec2i(0, 100))));
@@ -370,8 +368,7 @@ HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(512, 512));
 
     // With the guide set only from the commit function, the margin only covers the blur reach:
-    // ComputeTileLayout runs the commit functions first, so the guide is seen. This is the
-    // regression test for the commit functions not running at planning time.
+    // ComputeTileLayout runs the commit functions first, so the guide is seen.
     f.taskManager->SetTaskCommitFn(ssaoTask, fnCommit);
     ASSERT_TRUE(
         InitializeFromLayout(iterator, *f.taskManager, GfVec2i(256, 256), 512, context));

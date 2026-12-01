@@ -112,7 +112,7 @@ HVT_API extern std::tuple<PXR_NS::SdfPathVector, PXR_NS::SdfPathVector> CreateDe
 
 /// Stores a depth guide in the parameters of every SSAO task of the task manager, preserving
 /// their other parameters (see SSAOTaskParams::depthGuide). The tasks share the guide, so it
-/// stays alive as long as they hold it. Call before TileIterator::Initialize, which reads the
+/// stays alive as long as they hold it. Call before ComputeTileLayout, which reads the
 /// stored parameters to compute the tile margin.
 /// \param taskManager The task manager holding the SSAO tasks.
 /// \param depthGuide The guide to store, or null to remove the guide from the tasks.
