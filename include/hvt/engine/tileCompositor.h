@@ -67,15 +67,16 @@ public:
     /// \param tilePixels The tile pixels, dataWindow width * height * 4 bytes, 8-bit RGBA.
     /// \param isTopDownRowOrder Whether the first row of tilePixels is the top of the tile
     ///        (Metal) or the bottom (GL, Vulkan); IsTopDownTextureRowOrder reports it.
-    /// \return False, leaving the image unchanged, when the tile is rejected (a coding error
-    ///         is then posted).
+    /// \return False, leaving the image unchanged, when the tile is rejected or the image
+    ///         was already taken (a coding error is then posted).
     bool CompositeTile(TileContext const& tile, uint8_t const* tilePixels, bool isTopDownRowOrder);
 
     /// The full image size, in pixels.
     PXR_NS::GfVec2i GetImageSize() const { return _imageSize; }
 
     /// Returns the composited image and releases it; empty when compositing through a client
-    /// writer (the client already holds the pixels).
+    /// writer (the client already holds the pixels). Further CompositeTile calls are
+    /// rejected: composite into a new compositor instead.
     TiledImage TakeImage();
 
 private:
@@ -83,8 +84,12 @@ private:
     PXR_NS::GfVec2i _imageSize { 0, 0 };
     /// The composited pixels, or empty when compositing through a client writer.
     std::vector<uint8_t> _pixels;
-    /// Writes one row of the image: into _pixels, or the client's writer.
+    /// Writes one row of the image into the client's destination; empty in the owning mode,
+    /// which writes into _pixels directly — a writer capturing `this` would break every
+    /// copy and move of the compositor.
     WriteRowFn _writeRow;
+    /// True once TakeImage released the pixels: further tiles are rejected.
+    bool _taken { false };
 };
 
 } // namespace HVT_NS

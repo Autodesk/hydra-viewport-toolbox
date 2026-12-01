@@ -193,17 +193,28 @@ HVT_TEST(TestTileLayout, CapsTheMarginAndGrowsTheTileSize)
     // The margin cap is a quarter of the maximum tile size, rounded down to an even value.
     hvt::TileIterator iterator(256);
     const auto context = MakeMarginContext(GfVec2i(1000, 1000));
-    ASSERT_TRUE(
-        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(100, 100), 256, context));
 
     // The margin is capped at (256 / 4) & ~1 = 64, and the tile size grows to 4 * 64 = 256.
+    // The uncapped requirement is reported, so a client sees a seam-prone capped margin per
+    // render, not only in the first warning of the process.
+    const hvt::TileLayout capped =
+        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(100, 100), 256, context);
+    EXPECT_EQ(capped.requiredMargin, 100000);
+    EXPECT_EQ(capped.margin, 64);
+    EXPECT_EQ(capped.tileSize, GfVec2i(256, 256));
+    ASSERT_TRUE(iterator.Initialize(context.imageResolution, capped.margin, capped.tileSize));
     EXPECT_EQ(iterator.GetTileMargin(), 64);
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(256, 256));
 
-    // A smaller margin still grows the tile size to four times the margin.
+    // A smaller margin still grows the tile size to four times the margin; below the cap,
+    // the requirement and the margin are the same.
     ASSERT_TRUE(f.taskManager->SetTaskValue(effect, HdTokens->params, VtValue(30)));
-    ASSERT_TRUE(
-        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(100, 100), 256, context));
+    const hvt::TileLayout uncapped =
+        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(100, 100), 256, context);
+    EXPECT_EQ(uncapped.requiredMargin, uncapped.margin);
+    EXPECT_EQ(uncapped.margin, 30);
+    EXPECT_EQ(uncapped.tileSize, GfVec2i(120, 120));
+    ASSERT_TRUE(iterator.Initialize(context.imageResolution, uncapped.margin, uncapped.tileSize));
     EXPECT_EQ(iterator.GetTileMargin(), 30);
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(120, 120));
 

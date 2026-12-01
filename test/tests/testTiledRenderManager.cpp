@@ -32,9 +32,15 @@
 #include <hvt/tasks/screenSpaceKernelEffect.h>
 #include <hvt/tasks/ssaoTask.h>
 
+#include <pxr/base/gf/camera.h>
+#include <pxr/base/gf/frustum.h>
 #include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/range1d.h>
+#include <pxr/base/gf/range2d.h>
 #include <pxr/base/gf/range2f.h>
+#include <pxr/base/gf/range3d.h>
 #include <pxr/base/gf/rect2i.h>
+#include <pxr/base/gf/vec2d.h>
 #include <pxr/base/gf/vec2i.h>
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/tf/errorMark.h>
@@ -182,22 +188,46 @@ struct TiledRenderFixture
     }
 };
 
+// An orthographic projection over the stage, like a plan or elevation export: the window
+// covers the stage bounds with the image aspect, and the depth range covers the scene on
+// either side of the view plane.
+GfMatrix4d OrthoProjectionMatrix(TiledRenderFixture& f)
+{
+    const GfRange3d bounds   = f.stage.computeStageBounds();
+    const double halfHeight = bounds.GetSize().GetLength() * 0.5;
+    const double halfWidth  = halfHeight * kImageWidth / kImageHeight;
+
+    GfFrustum frustum;
+    frustum.SetProjectionType(GfFrustum::Orthographic);
+    frustum.SetWindow(
+        GfRange2d(GfVec2d(-halfWidth, -halfHeight), GfVec2d(halfWidth, halfHeight)));
+    frustum.SetNearFar(GfRange1d(-10.0 * halfHeight, 10.0 * halfHeight));
+    return frustum.ComputeProjectionMatrix();
+}
+
 // Sets the frame pass parameters shared by every render of the tests.
 void SetRenderParams(hvt::FramePassPtr const& pass, TestHelpers::TestContext& context,
     TestHelpers::TestStage& stage, GfMatrix4d const& viewMatrix, GfVec2i const& bufferSize,
-    CameraUtilFraming const& framing)
+    CameraUtilFraming const& framing, GfMatrix4d const* projectionMatrix = nullptr)
 {
     auto& params = pass->params();
 
     params.renderBufferSize = bufferSize;
     params.visualizeAOV     = HdAovTokens->color;
 
-    params.viewInfo.viewMatrix       = viewMatrix;
-    params.viewInfo.projectionMatrix = stage.projectionMatrix();
-    params.viewInfo.lights           = stage.defaultLights();
-    params.viewInfo.material         = stage.defaultMaterial();
-    params.viewInfo.ambient          = stage.defaultAmbient();
-    params.viewInfo.framing          = framing;
+    params.viewInfo.viewMatrix = viewMatrix;
+    // The stage's perspective projection by default, or an explicit one (the orthographic
+    // tests). The ortho flag follows the matrix, classified like the camera pipeline does.
+    params.viewInfo.projectionMatrix =
+        projectionMatrix ? *projectionMatrix : stage.projectionMatrix();
+    GfCamera classifier;
+    classifier.SetFromViewAndProjectionMatrix(
+        params.viewInfo.viewMatrix, params.viewInfo.projectionMatrix);
+    params.viewInfo.isOrtho   = classifier.GetProjection() == GfCamera::Orthographic;
+    params.viewInfo.lights    = stage.defaultLights();
+    params.viewInfo.material  = stage.defaultMaterial();
+    params.viewInfo.ambient   = stage.defaultAmbient();
+    params.viewInfo.framing   = framing;
 
     params.colorspace      = HdxColorCorrectionTokens->sRGB;
     params.backgroundColor = TestHelpers::ColorDarkGrey;
@@ -220,13 +250,14 @@ std::vector<uint8_t> FlipRows(std::vector<uint8_t> const& image, int width, int 
 }
 
 // Renders the whole image in a single buffer and reads it back, the first row being the top.
-std::vector<uint8_t> RenderUntiled(
-    TiledRenderFixture& f, hvt::FramePassPtr const& pass, GfMatrix4d const& viewMatrix)
+std::vector<uint8_t> RenderUntiled(TiledRenderFixture& f, hvt::FramePassPtr const& pass,
+    GfMatrix4d const& viewMatrix, GfMatrix4d const* projectionMatrix = nullptr)
 {
     TestHelpers::TestContext& context = *f.testContext;
     SetRenderParams(pass, context, f.stage, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
         CameraUtilFraming(GfRange2f(GfVec2f(0.f, 0.f), GfVec2f(kImageWidth, kImageHeight)),
-            GfRect2i(GfVec2i(0, 0), kImageWidth, kImageHeight)));
+            GfRect2i(GfVec2i(0, 0), kImageWidth, kImageHeight)),
+        projectionMatrix);
     context.run(
         [&pass]()
         {
@@ -296,16 +327,19 @@ void ExpectClose(
 // Expects two top-down RGBA images of the test size to be identical, reporting the count and
 // the first location of the differing pixels: a plain EXPECT_EQ on the vectors would only
 // print the first 32 bytes.
-void ExpectIdentical(std::vector<uint8_t> const& lhs, std::vector<uint8_t> const& rhs)
+// \param border The image-border band, in pixels, to exclude from the comparison (see
+//        ExpectClose for why a tiled render legitimately differs there).
+void ExpectIdentical(
+    std::vector<uint8_t> const& lhs, std::vector<uint8_t> const& rhs, int border = 0)
 {
     ASSERT_EQ(lhs.size(), rhs.size());
 
     size_t diffCount = 0;
     int firstX       = -1;
     int firstY       = -1;
-    for (int y = 0; y < kImageHeight; ++y)
+    for (int y = border; y < kImageHeight - border; ++y)
     {
-        for (int x = 0; x < kImageWidth; ++x)
+        for (int x = border; x < kImageWidth - border; ++x)
         {
             const size_t i = (static_cast<size_t>(y) * kImageWidth + x) * 4;
             if (std::memcmp(lhs.data() + i, rhs.data() + i, 4) != 0)
@@ -398,14 +432,15 @@ struct TiledRenderFlow
     TiledRenderFlow(TiledRenderFixture& f, hvt::FramePassPtr const& pass,
         GfMatrix4d const& viewMatrix, GfVec2i const& imageSize,
         std::optional<hvt::TiledRenderManager::DepthGuideSettings> const& depthGuide =
-            std::nullopt) :
+            std::nullopt,
+        GfMatrix4d const* projectionMatrix = nullptr) :
         tiles(*pass),
         manager(*pass->GetTaskManager(), f.testContext->_backend->hgi())
     {
         // Configure the pass once, as for any frame: the hooks render the tiles from these
         // params, and MakeMarginContext plans from them.
         SetRenderParams(pass, *f.testContext, f.stage, viewMatrix, GfVec2i(kTileSize, kTileSize),
-            hvt::ViewParams::GetDefaultFraming(kTileSize, kTileSize));
+            hvt::ViewParams::GetDefaultFraming(kTileSize, kTileSize), projectionMatrix);
 
         settings.imageSize    = imageSize;
         settings.tileSizeHint = GfVec2i(kTileSize, kTileSize);
@@ -479,8 +514,10 @@ HVT_TEST(TestTiledRenderManager, Render_WithBlurMatchesTheUntiledRender)
     ASSERT_GT(result.layout.margin, 0);
     // The image-border band legitimately differs: the tiles render true content up to their
     // margin beyond the image edge, while the single-buffer blur clamps at the edge. The
-    // interior must match, or the image shows seams at the tile borders.
-    ExpectClose(result.image.pixels, untiledImage, /*border=*/result.layout.margin);
+    // interior must be identical: the blur only reaches inside the margin band, where the
+    // tile holds the same pixels the single buffer does — a seam along a tile border shows
+    // here as a diff band, not as a small mean drift.
+    ExpectIdentical(result.image.pixels, untiledImage, /*border=*/result.layout.margin);
 }
 
 HVT_TEST(TestTiledRenderManager, Render_WithSSAOAndGuideMatchesTheUntiledRender)
@@ -503,6 +540,77 @@ HVT_TEST(TestTiledRenderManager, Render_WithSSAOAndGuideMatchesTheUntiledRender)
 
     ASSERT_TRUE(result);
     ExpectClose(result.image.pixels, untiledImage);
+}
+
+HVT_TEST(TestTiledRenderManager, Render_OrthographicMatchesTheUntiledRender)
+{
+    TiledRenderFixture f;
+    f.OpenScene();
+    ASSERT_TRUE(f.IsOpen());
+    const GfMatrix4d viewMatrix = f.ViewMatrix();
+    const GfMatrix4d projection = OrthoProjectionMatrix(f);
+
+    // The reference: the whole image in a single buffer, orthographic like a plan or an
+    // elevation export.
+    const std::vector<uint8_t> untiledImage =
+        RenderUntiled(f, f.sceneFramePass, viewMatrix, &projection);
+
+    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
+        std::nullopt, &projection);
+    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
+
+    // Without effects, the orthographic tiled render is bit-identical to the single-buffer
+    // one: the off-centre tile framing lands in the projection's [3][x] terms instead of
+    // [2][x], and the composite must still place every valid region exactly.
+    ASSERT_TRUE(result);
+    ExpectIdentical(result.image.pixels, untiledImage);
+}
+
+HVT_TEST(TestTiledRenderManager, Render_OrthographicWithSSAOAndGuideMatchesTheUntiledRender)
+{
+    TiledRenderFixture f;
+    f.OpenScene();
+    ASSERT_TRUE(f.IsOpen());
+    const GfMatrix4d viewMatrix = f.ViewMatrix();
+    const GfMatrix4d projection = OrthoProjectionMatrix(f);
+
+    AddSSAOTask(f.sceneFramePass, kSampleRadius);
+
+    // The reference: SSAO reading its own depth, orthographic.
+    const std::vector<uint8_t> untiledImage =
+        RenderUntiled(f, f.sceneFramePass, viewMatrix, &projection);
+
+    // The tiled render builds the depth guide through an orthographic prepass — the shader
+    // reconstructs positions differently and the margin uses the orthographic scale — and
+    // wires it into the SSAO parameters.
+    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
+        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 }, &projection);
+    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
+
+    ASSERT_TRUE(result);
+    ExpectClose(result.image.pixels, untiledImage);
+}
+
+HVT_TEST(TestTiledRenderManager, Render_NonPositiveSettingsFallBackToTheirDefaults)
+{
+    TiledRenderFixture f;
+    f.OpenScene();
+    ASSERT_TRUE(f.IsOpen());
+    const GfMatrix4d viewMatrix = f.ViewMatrix();
+
+    AddSSAOTask(f.sceneFramePass, kSampleRadius);
+
+    // A non-positive maximum tile size and hint fall back to their defaults on every path:
+    // the prepass sizing clamps to the maximum tile size too, so a guide render with a zero
+    // maximum must not fail where a guide-less one succeeds.
+    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
+        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
+    flow.settings.maxTileSize  = 0;
+    flow.settings.tileSizeHint = GfVec2i(0, 0);
+    const hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
+
+    ASSERT_TRUE(result);
+    EXPECT_EQ(result.layout.tileSize, GfVec2i(256, 256)); // The Settings default hint.
 }
 
 // ===========================================================================

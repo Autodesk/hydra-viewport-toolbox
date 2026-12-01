@@ -31,6 +31,10 @@ struct TileLayout
     int margin { 0 };
     /// The tile render buffer size including the margins, in pixels.
     PXR_NS::GfVec2i tileSize { 0, 0 };
+    /// The margin the effects required before the cap. When it exceeds margin, the cap
+    /// applied: the tiles render with the smaller margin, so the image can show seams at the
+    /// tile borders (a once-per-process warning is posted).
+    int requiredMargin { 0 };
 };
 
 /// Computes the tile layout for the post-processing effects of a task manager: runs the task

@@ -24,6 +24,7 @@
 #include <pxr/usd/sdf/path.h>
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -68,10 +69,12 @@ TileLayout ComputeTileLayout(TaskManager& taskManager, GfVec2i const& tileSizeHi
     if (requiredMargin > marginCap)
     {
         // The effects then read pixels the margin does not cover, so the tiled image can show
-        // seams at the tile borders. Warned once: every subsequent tiling of the same effects
-        // would only repeat the message.
-        static bool warned = false;
-        if (!warned)
+        // seams at the tile borders. Warned once per process — atomically, since layouts can
+        // be computed on different threads — because every subsequent tiling of the same
+        // effects would only repeat the message; the uncapped requirement is reported in the
+        // layout instead.
+        static std::atomic<bool> warned { false };
+        if (!warned.exchange(true))
         {
             warned = true;
             TF_WARN(
@@ -94,7 +97,7 @@ TileLayout ComputeTileLayout(TaskManager& taskManager, GfVec2i const& tileSizeHi
     tileSize[0]      = std::min(std::max(tileSize[0], 4 * tileMargin), maxTileSize) & ~1;
     tileSize[1]      = std::min(std::max(tileSize[1], 4 * tileMargin), maxTileSize) & ~1;
 
-    return { tileMargin, tileSize };
+    return { tileMargin, tileSize, requiredMargin };
 }
 
 } // namespace HVT_NS

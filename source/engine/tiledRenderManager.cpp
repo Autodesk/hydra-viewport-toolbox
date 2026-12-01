@@ -50,11 +50,13 @@ namespace HVT_NS
 namespace
 {
 
-// Waits for the GPU: an empty blit submitted with WaitUntilCompleted drains everything the
-// render callbacks submitted, so the manager owns every wait and the callbacks just render.
+// Waits for the GPU: a memory-barrier blit submitted with WaitUntilCompleted drains everything
+// the render callbacks submitted — every backend skips an empty submit, a barrier gives it an
+// op to wait on — so the manager owns every wait and the callbacks just render.
 void WaitForGpu(Hgi* hgi)
 {
     HgiBlitCmdsUniquePtr blitCmds = hgi->CreateBlitCmds();
+    blitCmds->InsertMemoryBarrier(HgiMemoryBarrierAll);
     hgi->SubmitCmds(blitCmds.get(), HgiSubmitWaitTypeWaitUntilCompleted);
 }
 
@@ -264,6 +266,15 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         return fail(FailureReason::InvalidSettings,
             "settings.view's imageResolution must equal settings.imageSize");
     }
+    // A non-positive maximum tile size falls back to the TileIterator class default, and a
+    // non-positive tile size hint to the Settings default — the same fallback TileIterator
+    // applies — so the prepass sizing and the layout below see valid values on every path,
+    // not only on the paths that clamp.
+    const int maxTileSize =
+        settings.maxTileSize > 0 ? settings.maxTileSize : TileIterator::kMaxTileSize;
+    GfVec2i tileSizeHint = settings.tileSizeHint;
+    tileSizeHint[0]      = tileSizeHint[0] > 0 ? tileSizeHint[0] : 256;
+    tileSizeHint[1]      = tileSizeHint[1] > 0 ? tileSizeHint[1] : 256;
     if (!hooks.renderShadedTile)
     {
         TF_CODING_ERROR("TiledRenderManager: the renderShadedTile hook is required — the "
@@ -314,18 +325,18 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         // The prepass tile size: the hint grown to the prepass margin's needs, clamped to the
         // maximum tile size and rounded down to even, like the shaded tile size.
         const int prepassMargin = DepthGuideBuilder::GetDepthPrepassMargin(scale);
-        GfVec2i prepassTileSize = settings.tileSizeHint;
-        prepassTileSize[0] = std::min(std::max(prepassTileSize[0], 2 * prepassMargin + 2),
-            settings.maxTileSize) & ~1;
-        prepassTileSize[1] = std::min(std::max(prepassTileSize[1], 2 * prepassMargin + 2),
-            settings.maxTileSize) & ~1;
+        GfVec2i prepassTileSize = tileSizeHint;
+        prepassTileSize[0] =
+            std::min(std::max(prepassTileSize[0], 2 * prepassMargin + 2), maxTileSize) & ~1;
+        prepassTileSize[1] =
+            std::min(std::max(prepassTileSize[1], 2 * prepassMargin + 2), maxTileSize) & ~1;
 
-        TileIterator prepassIterator(settings.maxTileSize);
+        TileIterator prepassIterator(maxTileSize);
         if (!prepassIterator.Initialize(settings.imageSize, prepassMargin, prepassTileSize))
         {
             TF_CODING_ERROR("TiledRenderManager: no prepass tile size fits the image (%d, %d) "
                             "within the maximum tile size %d.",
-                settings.imageSize[0], settings.imageSize[1], settings.maxTileSize);
+                settings.imageSize[0], settings.imageSize[1], maxTileSize);
             return fail(FailureReason::InvalidSettings, "no prepass tile size fits the image");
         }
 
@@ -381,9 +392,8 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
     }
 
     // The tile layout, from the effects of the flushed parameters.
-    result.layout =
-        ComputeTileLayout(*_taskManager, settings.tileSizeHint, settings.maxTileSize, view);
-    TileIterator iterator(settings.maxTileSize);
+    result.layout = ComputeTileLayout(*_taskManager, tileSizeHint, maxTileSize, view);
+    TileIterator iterator(maxTileSize);
     if (!iterator.Initialize(settings.imageSize, result.layout.margin, result.layout.tileSize))
     {
         TF_CODING_ERROR("TiledRenderManager: the tile layout is invalid for the iterator's "

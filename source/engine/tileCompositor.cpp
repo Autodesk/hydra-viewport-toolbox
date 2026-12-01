@@ -40,14 +40,6 @@ TileCompositor::TileCompositor(GfVec2i const& imageSize)
     _imageSize        = imageSize;
     const size_t size = static_cast<size_t>(imageSize[0]) * imageSize[1] * 4;
     _pixels.assign(size, 0);
-
-    // The owning writer: one row of the packed, top-down image.
-    _writeRow = [this](int x, int y, uint8_t const* rowPixels, int width)
-    {
-        uint8_t* dst =
-            _pixels.data() + (static_cast<size_t>(y) * _imageSize[0] + x) * 4;
-        std::memcpy(dst, rowPixels, static_cast<size_t>(width) * 4);
-    };
 }
 
 TileCompositor::TileCompositor(GfVec2i const& imageSize, WriteRowFn writeRow)
@@ -71,9 +63,20 @@ TileCompositor::TileCompositor(GfVec2i const& imageSize, WriteRowFn writeRow)
 bool TileCompositor::CompositeTile(TileContext const& tile, uint8_t const* tilePixels,
     bool isTopDownRowOrder)
 {
-    if (!_writeRow || !tilePixels)
+    if (!tilePixels)
     {
-        TF_CODING_ERROR("TileCompositor: no image or tile pixels to composite.");
+        TF_CODING_ERROR("TileCompositor: no tile pixels to composite.");
+        return false;
+    }
+    if (_taken)
+    {
+        TF_CODING_ERROR("TileCompositor: the image was already taken; composite into a new "
+                        "compositor instead.");
+        return false;
+    }
+    if (_pixels.empty() && !_writeRow)
+    {
+        TF_CODING_ERROR("TileCompositor: no image to composite into.");
         return false;
     }
 
@@ -141,7 +144,19 @@ bool TileCompositor::CompositeTile(TileContext const& tile, uint8_t const* tileP
         const uint8_t* src =
             tilePixels + (static_cast<size_t>(srcRow) * tileW + margin) * 4;
 
-        _writeRow(tile.minCoordinate[0], tile.minCoordinate[1] + row, src, validW);
+        const int x = tile.minCoordinate[0];
+        const int y = tile.minCoordinate[1] + row;
+        if (_writeRow)
+        {
+            _writeRow(x, y, src, validW);
+        }
+        else
+        {
+            // The owning mode: one row of the packed, top-down image.
+            uint8_t* dst =
+                _pixels.data() + (static_cast<size_t>(y) * _imageSize[0] + x) * 4;
+            std::memcpy(dst, src, static_cast<size_t>(validW) * 4);
+        }
     }
     return true;
 }
@@ -156,6 +171,7 @@ TiledImage TileCompositor::TakeImage()
     TiledImage image;
     image.size   = _imageSize;
     image.pixels = std::move(_pixels);
+    _taken       = true;
     return image;
 }
 

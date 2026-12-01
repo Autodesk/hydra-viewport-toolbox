@@ -33,6 +33,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -309,6 +310,68 @@ TEST(TestTileCompositor, CompositeTile_RejectsInvalidTiles)
             ExpectUntouchedAt(image.pixels, x, y);
         }
     }
+}
+
+TEST(TestTileCompositor, CompositeTile_RejectsCompositingAfterTakeImage)
+{
+    hvt::TileIterator iterator = MakeIterator();
+    std::vector<uint8_t> const tilePixels =
+        MakeTilePixels(kTileSize, kTileSize, /*isTopDown=*/true);
+
+    hvt::TileCompositor compositor(GfVec2i(kImageWidth, kImageHeight));
+    const hvt::TileContext firstTile = iterator.GetTile(0, 0);
+    ASSERT_TRUE(
+        compositor.CompositeTile(firstTile, tilePixels.data(), /*isTopDownRowOrder=*/true));
+    const hvt::TiledImage image = compositor.TakeImage();
+    ASSERT_TRUE(image);
+
+    // The compositor no longer holds an image: compositing another tile is rejected, not
+    // written through a dangling destination.
+    const hvt::TileContext secondTile = iterator.GetTile(0, 1);
+    TfErrorMark mark;
+    EXPECT_FALSE(
+        compositor.CompositeTile(secondTile, tilePixels.data(), /*isTopDownRowOrder=*/true));
+    EXPECT_FALSE(mark.IsClean());
+    mark.Clear();
+
+    // The taken image is unchanged: the first tile's region holds its pixels, the second
+    // tile's region is still untouched.
+    ExpectPixelAt(image.pixels, firstTile.minCoordinate[0], firstTile.minCoordinate[1]);
+    ExpectUntouchedAt(image.pixels, secondTile.minCoordinate[0], secondTile.minCoordinate[1]);
+}
+
+TEST(TestTileCompositor, CopiesAndMovesCompositeIntoTheirOwnImage)
+{
+    hvt::TileIterator iterator = MakeIterator();
+    std::vector<uint8_t> const tilePixels =
+        MakeTilePixels(kTileSize, kTileSize, /*isTopDown=*/true);
+
+    // A half-composited owning compositor, then a copy and a move of it: each must hold its
+    // own image. The owning writer once captured `this`, so a copy composited into the
+    // original's pixels and a move into a released vector.
+    hvt::TileCompositor original(GfVec2i(kImageWidth, kImageHeight));
+    const hvt::TileContext firstTile = iterator.GetTile(0, 0);
+    ASSERT_TRUE(
+        original.CompositeTile(firstTile, tilePixels.data(), /*isTopDownRowOrder=*/true));
+
+    hvt::TileCompositor copy  = original;
+    hvt::TileCompositor moved = std::move(original);
+
+    const hvt::TileContext secondTile = iterator.GetTile(0, 1);
+    const hvt::TileContext thirdTile  = iterator.GetTile(1, 0);
+    ASSERT_TRUE(copy.CompositeTile(secondTile, tilePixels.data(), /*isTopDownRowOrder=*/true));
+    ASSERT_TRUE(moved.CompositeTile(thirdTile, tilePixels.data(), /*isTopDownRowOrder=*/true));
+
+    // Each image holds exactly the tiles its compositor received, and nothing leaked between
+    // them.
+    const hvt::TiledImage copyImage  = copy.TakeImage();
+    const hvt::TiledImage movedImage = moved.TakeImage();
+    ExpectPixelAt(copyImage.pixels, firstTile.minCoordinate[0], firstTile.minCoordinate[1]);
+    ExpectPixelAt(copyImage.pixels, secondTile.minCoordinate[0], secondTile.minCoordinate[1]);
+    ExpectUntouchedAt(copyImage.pixels, thirdTile.minCoordinate[0], thirdTile.minCoordinate[1]);
+    ExpectPixelAt(movedImage.pixels, firstTile.minCoordinate[0], firstTile.minCoordinate[1]);
+    ExpectPixelAt(movedImage.pixels, thirdTile.minCoordinate[0], thirdTile.minCoordinate[1]);
+    ExpectUntouchedAt(movedImage.pixels, secondTile.minCoordinate[0], secondTile.minCoordinate[1]);
 }
 
 // ===========================================================================

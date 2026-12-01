@@ -18,8 +18,35 @@
 #include <hvt/engine/tileCompositor.h>
 #include <hvt/engine/tileIterator.h>
 #include <hvt/engine/tileLayout.h>
-#include <hvt/tasks/depthGuide.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
+
+// clang-format off
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wgnu-zero-variadic-macro-arguments"
+#pragma clang diagnostic ignored "-Wextra-semi"
+#pragma clang diagnostic ignored "-Wunused-parameter"
+#pragma clang diagnostic ignored "-Wgnu-anonymous-struct"
+#pragma clang diagnostic ignored "-Wnested-anon-types"
+#pragma clang diagnostic ignored "-Wmissing-field-initializers"
+#pragma clang diagnostic ignored "-Wdeprecated-copy"
+#elif defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4003)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcpp"
+#endif
+// HgiTextureHandle, the render hooks' return type.
+#include <pxr/imaging/hgi/texture.h>
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(_MSC_VER)
+#pragma warning(pop)
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+// clang-format on
 
 #include <pxr/base/gf/vec2i.h>
 
@@ -135,10 +162,12 @@ public:
     /// The depth guide options (see DepthGuideBuilder).
     struct DepthGuideSettings
     {
-        /// The guide downsampling scale; 0 chooses the smallest of {1, 2, 4} that fits the
-        /// budget and the maximum texture dimension.
+        /// The guide downsampling scale; a non-positive value chooses the smallest of
+        /// {1, 2, 4} that fits the budget and the maximum texture dimension. When none fits —
+        /// a very large image with a small budget — the render fails: raise the budget or
+        /// set the scale explicitly.
         int scale { 4 };
-        /// The guide memory budget used when scale is 0.
+        /// The guide memory budget used when the scale is chosen automatically.
         size_t budgetBytes { 64 << 20 };
     };
 

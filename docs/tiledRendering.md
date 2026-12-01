@@ -70,7 +70,8 @@ The manager owns every GPU wait; the hooks just render. The read-back conversion
 framework's rounding, so tiled output matches single-buffer baselines. The manager is
 re-runnable: batch export calls `Render` repeatedly. Everything on the frame pass params
 (lights, material, ambient, section planes, AOVs, color space, background, presentation) stays
-the client's.
+the client's. The manager and the guide builder release GPU resources in their destructors:
+destroy them while the Hgi instance is alive — and, on GL, with the context current.
 
 ### The hook contract
 
@@ -165,6 +166,9 @@ matching coding error carries the same detail.
   when the effects need more), grows the tile size to at least four times the margin, clamps
   the hint to `maxTileSize`, rounds down to even.
 
+The layout reports the uncapped requirement (`requiredMargin`), so a client sees a capped,
+seam-prone margin on every render — not only in the process's first warning.
+
 The commit functions run outside any render: they must be idempotent and must not depend on
 state `FramePass::GetRenderTasks` sets up.
 
@@ -222,7 +226,8 @@ hvt::TileCompositor::WriteRowFn writeRow =
 ```
 
 `CompositeTile` validates the tile against the image and returns false — posting a coding
-error, leaving the image unchanged — on a rejected tile.
+error, leaving the image unchanged — on a rejected tile, or after `TakeImage` released the
+image (composite into a new compositor instead).
 
 ---
 
@@ -231,18 +236,17 @@ error, leaving the image unchanged — on a rejected tile.
 `howTo23_UseTileIterator.cpp` drives the pieces by hand — the base the manager automates:
 
 ```cpp
-const hvt::TileLayout layout = hvt::ComputeTileLayout(
-    *framePass->GetTaskManager(), tileSizeHint, maxTileSize, view);
-
-hvt::TileIterator iterator(maxTileSize);
-if (!iterator.Initialize(view.imageResolution, layout.margin, layout.tileSize))
+// howTo23 keeps it simple with a fixed margin; ComputeTileLayout derives the margin from
+// the post-processing effects when there are any (see Planning above).
+hvt::TileIterator iterator;
+if (!iterator.Initialize(imageSize, /*tileMargin=*/16, tileSize))
     return;
 
-hvt::TileCompositor compositor(view.imageResolution);
+hvt::TileCompositor compositor(imageSize);
 while (!iterator.IsDone())
 {
     hvt::TileContext const tile = iterator.Next();
-    params.renderBufferSize = layout.tileSize;
+    params.renderBufferSize = tileSize;
     params.viewInfo.framing  = tile.framing;
     framePass->Render();
     // Read the color AOV back as 8-bit RGBA, then:
@@ -263,17 +267,17 @@ integration.
 
 | File | Pins |
 |------|------|
-| `testTileLayout.cpp` | The commit-function visibility, the margin summing, the cap/even/grow policy. |
+| `testTileLayout.cpp` | The commit-function visibility, the margin summing, the cap/even/grow policy, the uncapped requirement reported. |
 | `testTileIterator.cpp` | The tiling math: partial edge tiles, margins, the row-by-row visit order. |
 | `testDepthGuideBuilder.cpp` | The prepass margin values, guide-texel ownership (each written exactly once), GPU vs CPU reduction parity, the framing contract, no color buffer, `Reset`. |
-| `testTileCompositor.cpp` | Owning vs writer parity, the margin skip, the per-row flip, bounds rejection. |
-| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (plain, blur, SSAO + guide), planning from committed parameters, the prepass decision, the guide lifetime on every exit path, cancellation mid-prepass and mid-tiles, failure reasons, hand-written hooks matching `FramePassTileRenderer`'s, the free-camera prepass, pass hygiene. |
+| `testTileCompositor.cpp` | Owning vs writer parity, the margin skip, the per-row flip, bounds rejection, compositing after `TakeImage`, copy and move independence. |
+| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (plain, blur, SSAO + guide, orthographic), planning from committed parameters, non-positive settings fallback, the prepass decision, the guide lifetime on every exit path, cancellation mid-prepass and mid-tiles, failure reasons, hand-written hooks matching `FramePassTileRenderer`'s, the free-camera prepass, pass hygiene. |
 
 ## How-tos
 
 - `howTo24_UseTiledRenderManager.cpp` — the manager: a plain tiled render, the SSAO + guide
-  variant, and the blur variant, all through `FramePassTileRenderer`'s hooks, validated against
-  single-buffer baselines.
+  variant, and the blur variant, all through `FramePassTileRenderer`'s hooks and validated
+  against image baselines seeded from the raw path's renders — the pixels did not change.
 - `howTo23_UseTileIterator.cpp` — the raw path: the tile loop and `TileCompositor` by hand.
 
 ---

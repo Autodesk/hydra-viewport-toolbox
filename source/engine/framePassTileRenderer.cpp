@@ -44,6 +44,21 @@ void ApplyTileToPass(FramePass& pass, TileContext const& tile)
     params.viewInfo.framing = tile.framing;
 }
 
+// Restores the pass's framing and render buffer size on scope exit — even when rendering
+// throws — so the pass is never left in its tile state.
+struct PassStateGuard
+{
+    FramePassParams& params;
+    GfVec2i clientBufferSize;
+    CameraUtilFraming clientFraming;
+
+    ~PassStateGuard()
+    {
+        params.renderBufferSize = clientBufferSize;
+        params.viewInfo.framing = clientFraming;
+    }
+};
+
 } // namespace
 
 FramePassTileRenderer::FramePassTileRenderer(FramePass& shadedPass) : _shadedPass(&shadedPass) {}
@@ -70,17 +85,14 @@ TiledRenderManager::RenderTileFn FramePassTileRenderer::MakeShadedTileHook()
     {
         const TileContext& tile = request.tile;
 
-        // The pass's current framing and buffer size are the client's: restore them after
-        // the tile, so the pass is never left in its tile state.
-        FramePassParams& params              = _shadedPass->params();
-        const GfVec2i clientBufferSize       = params.renderBufferSize;
-        const CameraUtilFraming clientFraming = params.viewInfo.framing;
+        // The pass's current framing and buffer size are the client's: the guard restores
+        // them on every exit — even when rendering throws — so the pass is never left in
+        // its tile state.
+        FramePassParams& params = _shadedPass->params();
+        PassStateGuard restore { params, params.renderBufferSize, params.viewInfo.framing };
 
         ApplyTileToPass(*_shadedPass, tile);
         _shadedPass->Render();
-
-        params.renderBufferSize = clientBufferSize;
-        params.viewInfo.framing = clientFraming;
 
         return _shadedPass->GetRenderTexture(HdAovTokens->color);
     };
