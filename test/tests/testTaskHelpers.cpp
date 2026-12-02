@@ -395,27 +395,6 @@ hvt::DepthGuidePtr MakeFakeDepthGuide(FakeTexture& texture, int scale = 4)
 
 } // anonymous namespace
 
-TEST(TestTask, SSAOTaskParams_Inequality_DifferentDepthGuide)
-{
-    FakeTexture texture;
-    const hvt::DepthGuidePtr guide = MakeFakeDepthGuide(texture);
-    hvt::SSAOTaskParams a;
-    hvt::SSAOTaskParams b;
-
-    // No guide by default i.e., the untiled behavior.
-    EXPECT_FALSE(a.depthGuide);
-
-    b.depthGuide = guide;
-    EXPECT_NE(a, b);
-
-    a.depthGuide = guide;
-    EXPECT_EQ(a, b);
-
-    // The parameters compare the guide itself, not its texture: a rebuilt guide is a change.
-    b.depthGuide = MakeFakeDepthGuide(texture);
-    EXPECT_NE(a, b);
-}
-
 TEST(TestTask, DepthGuide_KeepsItsScaleAndImageSize)
 {
     FakeTexture texture;

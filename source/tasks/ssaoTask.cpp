@@ -328,7 +328,7 @@ void SSAOTask::InitRawShader()
 #else
     HgiShaderFunctionAddTexture(&shaderDesc, "depthIn", 0);
 #endif
-    // The depth guide is a plain (color) float texture, see SSAOTaskParams::depthGuide.
+    // The depth guide is a plain (color) float texture, see SSAOTask::SetDepthGuide.
     HgiShaderFunctionAddTexture(&shaderDesc, "depthGuide", 1, 2, HgiFormatFloat32);
     HgiShaderFunctionAddConstantParam(&shaderDesc, "uClipInfo", "vec4");
     HgiShaderFunctionAddConstantParam(&shaderDesc, "uProjInfo", "vec4");
@@ -419,9 +419,9 @@ void SSAOTask::ExecuteRawPass(
 
     // The depth guide, or the dummy texture when none is supplied. The guide is only ever read
     // during the tile loop, so it is left in the shader read layout.
-    const bool hasGuide = _params.depthGuide && _params.depthGuide->GetTexture();
+    const bool hasGuide = _depthGuide && _depthGuide->GetTexture();
     HgiTextureHandle const& guideTexture =
-        hasGuide ? _params.depthGuide->GetTexture() : _dummyGuideTexture;
+        hasGuide ? _depthGuide->GetTexture() : _dummyGuideTexture;
     guideTexture->SubmitLayoutChange(HgiTextureUsageBitsShaderRead);
 
     // NOTE: The shader internally optimizes for redundant setting of texture bindings.
@@ -477,7 +477,7 @@ void SSAOTask::ExecuteRawPass(
     uniforms.isBlurEnabled        = _params.ao.isDenoiseEnabled ? 1 : 0;
     uniforms.isOrthographic       = _pCamera->GetProjection() == HdCamera::Orthographic ? 1 : 0;
     uniforms.hasGuide             = hasGuide ? 1 : 0;
-    uniforms.guideScale           = hasGuide ? _params.depthGuide->GetScale() : 1;
+    uniforms.guideScale           = hasGuide ? _depthGuide->GetScale() : 1;
 
     // The raw pass keys its per-pixel rotation and its screen-relative sample radius on the
     // full image rather than on the render buffer, and addresses the depth guide in the full
@@ -592,10 +592,12 @@ int SSAOTask::ComputeRequiredMargin(
     // The parameters to compute the margin for: the given ones when they hold SSAOTaskParams,
     // the ones synced into the task so far when they are empty. Any other value is a caller
     // error: report it, then fall back on the synced ones so the margin stays a best effort.
-    SSAOTaskParams const& ssaoParams =
-        params.IsHolding<SSAOTaskParams>() ? params.UncheckedGet<SSAOTaskParams>() : _params;
-    AmbientOcclusionProperties const* ao = &ssaoParams.ao;
-    if (!params.IsEmpty() && !params.IsHolding<SSAOTaskParams>())
+    AmbientOcclusionProperties const* ao = &_params.ao;
+    if (params.IsHolding<SSAOTaskParams>())
+    {
+        ao = &params.UncheckedGet<SSAOTaskParams>().ao;
+    }
+    else if (!params.IsEmpty())
     {
         TF_CODING_ERROR(
             "SSAOTask::ComputeRequiredMargin: the params value does not hold SSAOTaskParams.");
@@ -613,8 +615,9 @@ int SSAOTask::ComputeRequiredMargin(
 
     // With a depth guide, the raw pass reads the depth of the samples outside the render buffer
     // from the guide, so only the blur passes, which stay within the render buffer, need a
-    // margin.
-    if (ssaoParams.depthGuide && ssaoParams.depthGuide->GetTexture())
+    // margin. The wired guide counts rather than the parameters: it is task state
+    // (SetDepthGuide), in place before the layout is computed.
+    if (_depthGuide && _depthGuide->GetTexture())
     {
         return blurReach;
     }

@@ -97,18 +97,13 @@ struct HVT_API SSAOTaskParams
     /// View properties; clients should not set these values.
     ViewProperties view;
 
-    /// Optional full-image depth guide for tiled rendering: the depth of the samples that fall
-    /// outside the render buffer but inside the full image. The parameters share the guide, so
-    /// its texture lives as long as they hold it (see SetSSAODepthGuide).
-    DepthGuidePtr depthGuide;
-
     /// Operator overloads needed to support utilities in USD's base/vt/value.h.
     ///@{
 
     /// Compares the task property values.
     bool operator==(SSAOTaskParams const& other) const
     {
-        return ao == other.ao && view == other.view && depthGuide == other.depthGuide;
+        return ao == other.ao && view == other.view;
     }
 
     /// Compares the task property values, and negates.
@@ -117,8 +112,7 @@ struct HVT_API SSAOTaskParams
     /// Writes out the task property values to the stream.
     friend std::ostream& operator<<(std::ostream& out, SSAOTaskParams const& pv)
     {
-        out << "SSAOTask Params: " << pv.ao << " " << pv.view
-            << " depthGuide: " << (pv.depthGuide ? "set" : "none");
+        out << "SSAOTask Params: " << pv.ao << " " << pv.view;
 
         return out;
     }
@@ -161,6 +155,19 @@ public:
     /// AmbientOcclusionProperties::isScreenSampleRadius).
     int ComputeRequiredMargin(ScreenSpaceKernelEffect::MarginContext const& context,
         PXR_NS::VtValue const& params) const override;
+
+    /// Wires the full-image depth guide the task consumes for a tiled render: the depth of the
+    /// samples that fall outside the render buffer but inside the full image (see DepthGuide
+    /// and DepthGuideBuilder). The task holds the guide, so its texture lives as long as the
+    /// task does. The guide is wired at run time and must not outlive the render that wired it,
+    /// so it is cleared on that render's every exit path — a lifetime a task parameter cannot
+    /// express, since a commit function only writes what it captured. It is task state instead;
+    /// the commit function stays the single writer of the parameters.
+    /// \param depthGuide The guide to consume, or null to remove it.
+    void SetDepthGuide(DepthGuidePtr const& depthGuide) { _depthGuide = depthGuide; }
+
+    /// Returns the depth guide wired into the task, or null.
+    DepthGuidePtr const& GetDepthGuide() const { return _depthGuide; }
 
 protected:
     /// Sync the render pass resources
@@ -232,6 +239,9 @@ private:
     };
 
     SSAOTaskParams _params;
+    // The depth guide wired for a tiled render (see SetDepthGuide): task state, not a
+    // parameter, so a render can swap and clear it without touching the parameters.
+    DepthGuidePtr _depthGuide;
     const PXR_NS::HdCamera* _pCamera = nullptr;
     RawUniforms _rawUniforms;
     BlurUniforms _blurUniforms;

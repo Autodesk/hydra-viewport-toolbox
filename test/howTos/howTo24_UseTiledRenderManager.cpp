@@ -19,11 +19,11 @@
 #include <RenderingFramework/TestFlags.h>
 
 #include <hvt/engine/framePass.h>
+#include <hvt/engine/taskCreationHelpers.h>
 #include <hvt/engine/tiledRenderManager.h>
 #include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/blurTask.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
-#include <hvt/tasks/ssaoTask.h>
 
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/vec2i.h>
@@ -298,12 +298,12 @@ HVT_TEST(howTo, useTiledRenderManager)
 //
 // How to render a tiled image with a post-processing task like the SSAO one?
 //
-// The SSAO task is added to the frame pass as in the useSSAORenderTask example. The SSAO
-// samples can reach far outside a tile, so the render is given a depth guide: a downsampled
-// depth of the full image, which the manager builds with a depth-only prepass before the first
-// tile, wires into the SSAO task parameters, and clears when the render ends. The tile
-// margin, computed from the committed task parameters, then only covers the SSAO denoising
-// blur, and the composited image shows no tile seam.
+// The SSAO task is added to the frame pass through the creation helper, as in the
+// useSSAORenderTask example. The SSAO samples can reach far outside a tile, so the render is
+// given a depth guide: a downsampled depth of the full image, which the manager builds with a
+// depth-only prepass before the first tile, wires into the SSAO task, and clears when the
+// render ends. The tile margin, computed from the committed task parameters, then only covers
+// the SSAO denoising blur, and the composited image shows no tile seam.
 //
 HVT_TEST(howTo, useTiledRenderManagerWithSSAO)
 {
@@ -331,44 +331,31 @@ HVT_TEST(howTo, useTiledRenderManagerWithSSAO)
     createFramePass(*context, stage, renderIndex, sceneFramePass);
     configureFramePass(*context, stage, sceneFramePass, viewMatrix);
 
-    // Adds the SSAO task before the color correction one. The commit function is the single
-    // source of the effect parameters — nothing is duplicated into the initial parameters —
-    // because the tile layout computation runs the commit functions first, so their values
-    // are seen at planning time. The function reads the stored parameters and only replaces
-    // the effect and view fields, so the depth guide the manager wires between the stored
-    // parameters is preserved.
-    hvt::TaskManagerPtr const& taskManager = sceneFramePass->GetTaskManager();
+    // Adds the SSAO task before the color correction one, through the creation helper: its
+    // commit function is the single source of the effect parameters — nothing is duplicated
+    // into the initial parameters — and the tile layout computation runs the commit functions
+    // first, so their values are seen at planning time. The depth guide is wired into the task
+    // itself by the manager, so the commit function does not carry it.
+    hvt::TaskManagerPtr& taskManager = sceneFramePass->GetTaskManager();
     {
-        auto fnCommit = [&sceneFramePass](hvt::TaskManager::GetTaskValueFn const& fnGetValue,
-                            hvt::TaskManager::SetTaskValueFn const& fnSetValue)
-        {
-            const VtValue value        = fnGetValue(HdTokens->params);
-            hvt::SSAOTaskParams params = value.Get<hvt::SSAOTaskParams>();
-
-            params.ao.isEnabled         = true;
-            params.ao.isShowOnlyEnabled = true;
-            params.ao.amount            = 2.0f;
-            params.ao.sampleRadius      = kSampleRadius;
-
-            auto renderParams                = sceneFramePass->params().renderParams;
-            params.view.cameraID             = renderParams.camera;
-            params.view.framing              = renderParams.framing;
-            params.view.overrideWindowPolicy = renderParams.overrideWindowPolicy;
-
-            fnSetValue(HdTokens->params, VtValue(params));
-        };
+        hvt::AmbientOcclusionProperties ao;
+        ao.isEnabled         = true;
+        ao.isShowOnlyEnabled = true;
+        ao.amount            = 2.0f;
+        ao.sampleRadius      = kSampleRadius;
 
         const SdfPath colorCorrectionTask =
             taskManager->GetTaskPath(HdxPrimitiveTokens->colorCorrectionTask);
 
-        taskManager->AddTask<hvt::SSAOTask>(hvt::SSAOTask::GetToken(),
-            hvt::SSAOTaskParams {}, fnCommit, colorCorrectionTask,
+        hvt::CreateSSAOTask(
+            taskManager, [&sceneFramePass]() -> hvt::BasicLayerParams const*
+            { return &sceneFramePass->params(); }, ao, /*depthGuide=*/nullptr, colorCorrectionTask,
             hvt::TaskManager::InsertionOrder::insertBefore);
     }
 
     // The tiled render with a depth guide: the manager runs the depth-only prepass through the
-    // renderDepthPrepassTile hook, reduces it into the guide, wires the guide into the SSAO task
-    // parameters, and clears it when the render ends.
+    // renderDepthPrepassTile hook, reduces it into the guide, wires the guide into the SSAO
+    // task, and clears it when the render ends.
     hvt::TiledRenderManager tiled(*sceneFramePass->GetTaskManager(), context->_backend->hgi());
 
     hvt::TiledRenderManager::Settings settings;

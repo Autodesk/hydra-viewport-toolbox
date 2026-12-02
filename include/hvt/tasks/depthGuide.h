@@ -55,7 +55,7 @@ namespace HVT_NS
 
 /// A full-image depth guide for tiled renders: an R32F texture holding, per texel, the raw depth
 /// of the closest surface of its scale x scale block of image pixels, in the row order of the
-/// backend's textures (see DepthGuideBuilder and SSAOTaskParams::depthGuide).
+/// backend's textures (see DepthGuideBuilder and SSAOTask::SetDepthGuide).
 ///
 /// The guide is shared through DepthGuidePtr: the texture lives as long as any holder, e.g. the
 /// parameters of a task, so no holder can be left with a destroyed texture.

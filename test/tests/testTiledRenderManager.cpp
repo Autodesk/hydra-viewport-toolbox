@@ -227,12 +227,12 @@ SdfPath AddSSAOTask(hvt::FramePassPtr const& pass, float sampleRadius, bool isEn
         hvt::TaskManager::InsertionOrder::insertBefore);
 }
 
-// True when the SSAO task's stored parameters hold no depth guide.
-bool SSAOParamsHoldNoGuide(hvt::FramePassPtr const& pass, SdfPath const& ssaoTask)
+// True when the SSAO task holds no wired depth guide.
+bool SSAOTaskHoldsNoGuide(hvt::FramePassPtr const& pass, SdfPath const& ssaoTask)
 {
-    const VtValue value = pass->GetTaskManager()->GetTaskValue(ssaoTask, HdTokens->params);
-    return value.IsHolding<hvt::SSAOTaskParams>() &&
-        value.UncheckedGet<hvt::SSAOTaskParams>().depthGuide == nullptr;
+    auto const task =
+        dynamic_cast<hvt::SSAOTask const*>(pass->GetTaskManager()->GetTask(ssaoTask).get());
+    return task != nullptr && task->GetDepthGuide() == nullptr;
 }
 
 // The standard tiled-render flow over a shaded pass: HVT's own frame-pass hooks, the manager,
@@ -620,12 +620,12 @@ HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
         EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
         EXPECT_FALSE(result);
         EXPECT_EQ(shadedTileCount, 0u);
-        EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
+        EXPECT_TRUE(SSAOTaskHoldsNoGuide(f.sceneFramePass, ssaoTask));
     }
 
     // Cancelled at the first shaded tile, after the guide was wired: exactly one tile was
     // rendered, and the client of a tileOutput hook received it — and must discard it on
-    // Cancelled. The exit guard clears the guide from the SSAO parameters.
+    // Cancelled. The exit guard clears the guide from the SSAO tasks.
     {
         TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
             hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
@@ -640,7 +640,7 @@ HVT_TEST(TestTiledRenderManager, Cancellation_StopsMidPrepassAndMidTiles)
         EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Cancelled);
         EXPECT_TRUE(flow.image.empty());
         EXPECT_EQ(receivedTileCount, 1u);
-        EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
+        EXPECT_TRUE(SSAOTaskHoldsNoGuide(f.sceneFramePass, ssaoTask));
     }
 }
 
@@ -782,10 +782,10 @@ HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStal
     // different guides, a large image difference.
     ExpectIdentical(flowA.image, flowB.image);
 
-    // Both exports succeeded with a guide wired into the SSAO parameters: none remains
+    // Both exports succeeded with a guide wired into the SSAO tasks: none remains
     // afterwards — a stale guide would corrupt the pass's next interactive frame.
-    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTaskA));
-    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.SecondFramePass(), ssaoTaskB));
+    EXPECT_TRUE(SSAOTaskHoldsNoGuide(f.sceneFramePass, ssaoTaskA));
+    EXPECT_TRUE(SSAOTaskHoldsNoGuide(f.SecondFramePass(), ssaoTaskB));
 }
 HVT_TEST(TestTiledRenderManager, PassHygiene_RestoresThePassAfterEveryTile)
 {

@@ -63,7 +63,7 @@ namespace HVT_NS
 class FramePass;
 
 /// Builds the depth guide of the SSAO task for a tiled render (see DepthGuide and
-/// SSAOTaskParams::depthGuide).
+/// SSAOTask::SetDepthGuide).
 ///
 /// The guide is a full-image R32F texture holding, per texel, the raw depth of the closest
 /// surface of its scale x scale block of image pixels (a min-reduce), in the row order of the

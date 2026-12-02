@@ -59,11 +59,11 @@ reduction shader is `include/hvt/resources/shaders/depthGuide.glslfx`.
 3. Decides the depth guide prepass: it runs only when `settings.depthGuide` is set **and** an
    enabled SSAO task consumes the guide.
 4. Renders the prepass tiles through `hooks.renderDepthPrepassTile`, min-reduces each into the
-   guide, and wires the guide into the SSAO task parameters (`SetSSAODepthGuide`).
+   guide, and wires the guide into the SSAO tasks (`SetSSAODepthGuide`).
 5. Computes the tile layout from the effects (`ComputeTileLayout`).
 6. Renders every tile through `hooks.renderShadedTile` and waits for the GPU.
 7. Hands each tile's read-back pixels to `hooks.tileOutput` — the client owns the image.
-8. Clears the guide from the task parameters on **every** exit path — success, cancellation,
+8. Clears the guide from the SSAO tasks on **every** exit path — success, cancellation,
    failure — and returns the `RenderResult`.
 
 The manager owns every GPU wait; the hooks just render. The read-back conversion keeps the test
@@ -164,7 +164,7 @@ state `FramePass::GetRenderTasks` sets up.
 
 The guide is a full-image R32F texture holding, per texel, the raw depth of the closest surface
 of its `scale × scale` block of image pixels (a min-reduce). SSAO samples it for depth context
-outside the current tile; it is wired into the SSAO task parameters with
+outside the current tile; it is wired into the SSAO tasks with
 `SetSSAODepthGuide(taskManager, guide)`.
 
 `DepthGuideBuilder` produces it with a depth-only prepass over the image:
@@ -248,7 +248,7 @@ integration.
 | `testTileLayout.cpp` | The commit-function visibility, the margin summing (saturating instead of overflowing), the cap/even/grow policy, the uncapped requirement reported. |
 | `testTileIterator.cpp` | The tiling math: partial edge tiles, margins, the row-by-row visit order. |
 | `testDepthGuideBuilder.cpp` | The prepass margin values, guide-texel ownership (each written exactly once), GPU vs CPU reduction parity, the framing contract, no color buffer, `Reset`. |
-| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (orthographic, plain and with SSAO + guide), planning (the world extent shrinks the margin, `MakeMarginContext` from the pass params), non-positive settings fallback, the prepass decision (skipped without a live consumer, run for commit-set parameters), the guide cleared from the SSAO parameters on cancel and success exits, cancellation mid-prepass and mid-tiles, failure paths, the free-camera prepass, pass hygiene. |
+| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (orthographic, plain and with SSAO + guide), planning (the world extent shrinks the margin, `MakeMarginContext` from the pass params), non-positive settings fallback, the prepass decision (skipped without a live consumer, run for commit-set parameters), the guide cleared from the SSAO tasks on cancel and success exits, cancellation mid-prepass and mid-tiles, failure paths, the free-camera prepass, pass hygiene. |
 
 ## How-tos
 

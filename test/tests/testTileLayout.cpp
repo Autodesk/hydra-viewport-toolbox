@@ -17,6 +17,7 @@
 
 #include <RenderingFramework/TestFlags.h>
 
+#include <hvt/engine/taskCreationHelpers.h>
 #include <hvt/engine/taskManager.h>
 #include <hvt/engine/tileIterator.h>
 #include <hvt/engine/tileLayout.h>
@@ -24,7 +25,6 @@
 
 #include <hvt/tasks/depthGuide.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
-#include <hvt/tasks/ssaoTask.h>
 
 #include <pxr/base/gf/frustum.h>
 #include <pxr/base/gf/vec2i.h>
@@ -34,7 +34,6 @@
 #include <pxr/base/vt/value.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/task.h>
-#include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hgi/hgi.h>
 #include <pxr/imaging/hgi/texture.h>
 #include <pxr/usd/sdf/path.h>
@@ -211,7 +210,7 @@ HVT_TEST(TestTileLayout, InitializeFailsForInvalidArguments)
     EXPECT_TRUE(iterator.IsDone());
 }
 
-HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
+HVT_TEST(TestTileLayout, SeesTheDepthGuideWiredIntoTheSSAOTask)
 {
     TaskManagerFixture f;
     Hgi* hgi = f.testContext->_backend->hgi();
@@ -224,25 +223,21 @@ HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
     guideDesc.usage      = HgiTextureUsageBitsShaderRead | HgiTextureUsageBitsColorTarget;
     HgiTextureHandle const guideTexture = hgi->CreateTexture(guideDesc);
     ASSERT_TRUE(guideTexture);
-    // The guide owns the texture, and destroys it with the last parameters holding it.
+    // The guide owns the texture, and destroys it with the last task holding it.
     auto const guide =
         std::make_shared<hvt::DepthGuide>(hgi, guideTexture, GfVec2i(1000, 1000), /*scale=*/4);
 
     // An SSAO effect whose reach, at the near plane of a 90 degree frustum, exceeds the margin
-    // cap: 2.001 units * 500 pixels per unit = 1001 pixels, plus 8 pixels of blur.
-    hvt::SSAOTaskParams params;
-    params.ao.isEnabled        = true;
-    params.ao.sampleRadius     = 2.001f;
-    params.ao.isDenoiseEnabled = true;
+    // cap: 2.001 units * 500 pixels per unit = 1001 pixels, plus 8 pixels of blur. The task is
+    // created through the helper, whose optional guide argument wires the guide into the task.
+    hvt::AmbientOcclusionProperties ao;
+    ao.isEnabled        = true;
+    ao.sampleRadius     = 2.001f;
+    ao.isDenoiseEnabled = true;
 
-    // The guide is only set from the commit function, not stored in the task parameters.
-    hvt::SSAOTaskParams committedParams = params;
-    committedParams.depthGuide          = guide;
-    auto fnCommit = [&committedParams](hvt::TaskManager::GetTaskValueFn const&,
-                        hvt::TaskManager::SetTaskValueFn const& fnSetValue)
-    { fnSetValue(HdTokens->params, VtValue(committedParams)); };
-    const SdfPath ssaoTask =
-        f.taskManager->AddTask<hvt::SSAOTask>(hvt::SSAOTask::GetToken(), params, fnCommit);
+    static hvt::BasicLayerParams layerSettings;
+    hvt::CreateSSAOTask(
+        f.taskManager, []() -> hvt::BasicLayerParams const* { return &layerSettings; }, ao, guide);
 
     GfFrustum frustum;
     frustum.SetPerspective(90.0, 1.0, 1.0, 100.0);
@@ -253,11 +248,10 @@ HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
 
     hvt::TileIterator iterator(512);
 
-    // Without the guide — an empty commit function, and none in the stored parameters — the
-    // margin covers the SSAO reach, capped at (512 / 4) & ~1 = 128 pixels, and the tile size
-    // grows to 4 * 128 = 512. The uncapped requirement is reported too, so a client sees a
-    // seam-prone capped margin per render.
-    f.taskManager->SetTaskCommitFn(ssaoTask, nullptr);
+    // Without the guide, the margin covers the SSAO reach, capped at (512 / 4) & ~1 = 128
+    // pixels, and the tile size grows to 4 * 128 = 512. The uncapped requirement is reported
+    // too, so a client sees a seam-prone capped margin per render.
+    hvt::SetSSAODepthGuide(*f.taskManager, nullptr);
     const hvt::TileLayout capped =
         hvt::ComputeTileLayout(*f.taskManager, GfVec2i(256, 256), 512, context);
     EXPECT_EQ(capped.requiredMargin, 1009);
@@ -267,19 +261,8 @@ HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
     EXPECT_EQ(iterator.GetTileMargin(), 128);
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(512, 512));
 
-    // With the guide set only from the commit function, the margin only covers the blur reach:
-    // ComputeTileLayout runs the commit functions first, so the guide is seen.
-    f.taskManager->SetTaskCommitFn(ssaoTask, fnCommit);
-    ASSERT_TRUE(
-        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(256, 256), 512, context));
-    EXPECT_EQ(iterator.GetTileMargin(), 8);
-    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(256, 256));
-
-    // With the guide stored in the task parameters and no commit function, the layout is the
-    // same: the guide is seen because it is stored, not because a commit function ran.
-    f.taskManager->SetTaskCommitFn(ssaoTask, nullptr);
-    params.depthGuide = guide;
-    ASSERT_TRUE(f.taskManager->SetTaskValue(ssaoTask, HdTokens->params, VtValue(params)));
+    // With the guide wired into the task, the margin only covers the blur reach.
+    hvt::SetSSAODepthGuide(*f.taskManager, guide);
     ASSERT_TRUE(
         InitializeFromLayout(iterator, *f.taskManager, GfVec2i(256, 256), 512, context));
     EXPECT_EQ(iterator.GetTileMargin(), 8);

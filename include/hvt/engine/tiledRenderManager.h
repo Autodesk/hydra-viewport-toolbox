@@ -158,10 +158,10 @@ public:
         /// from a frame pass's params.
         ScreenSpaceKernelEffect::MarginContext view;
         /// The depth guide; when unset, no guide is built, and the tile margin covers the
-        /// full reach of the effects (e.g. the SSAO sample radius) — unless the task
-        /// parameters already hold a guide the client stored itself, which the layout then
+        /// full reach of the effects (e.g. the SSAO sample radius) — unless the client
+        /// already wired a guide into the SSAO tasks itself, which the layout then
         /// accounts for. When set, the guide is built only if an enabled SSAO task consumes
-        /// it; any guide already in the task parameters is then replaced, and cleared at the
+        /// it; any guide already wired into the tasks is then replaced, and cleared at the
         /// end of the render.
         std::optional<DepthGuideSettings> depthGuide;
     };
@@ -210,9 +210,9 @@ public:
     TiledRenderManager(TiledRenderManager const&)            = delete;
     TiledRenderManager& operator=(TiledRenderManager const&) = delete;
 
-    /// Runs the whole workflow. The SSAO guide this render builds is cleared from the task
-    /// parameters on every exit path; when a prepass runs, any guide already in the task
-    /// parameters is replaced first. Must be called with the GPU context current (on GL, the
+    /// Runs the whole workflow. The SSAO guide this render builds is cleared from the SSAO
+    /// tasks on every exit path; when a prepass runs, any guide already wired into the tasks
+    /// is replaced first. Must be called with the GPU context current (on GL, the
     /// context current and the core-profile VAO bound).
     RenderResult Render(Settings const& settings, Hooks const& hooks = {});
 

@@ -184,7 +184,7 @@ bool HasEnabledSSAOTask(TaskManager& taskManager)
 }
 
 // Ends the guide lifecycle of a render, on every exit path: the guide wired into the SSAO
-// parameters is cleared — the client's next interactive frame never renders against an
+// tasks is cleared — the client's next interactive frame never renders against an
 // export guide — and the builder's reference, partial or complete, is released (the guides
 // already handed out stay alive with their holders).
 struct GuideGuard

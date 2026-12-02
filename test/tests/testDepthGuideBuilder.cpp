@@ -515,7 +515,7 @@ HVT_TEST(TestDepthGuideBuilder, Build_SetsTheTileFramingBeforeTheCallback)
     EXPECT_GT(renderedTiles, 1);
 }
 
-HVT_TEST(TestDepthGuideBuilder, SetSSAODepthGuide_StoresTheGuideInEverySSAOTaskAndNullClearsIt)
+HVT_TEST(TestDepthGuideBuilder, SetSSAODepthGuide_WiresTheGuideIntoEverySSAOTaskAndNullClearsIt)
 {
     SceneFixture f;
     f.OpenScene();
@@ -541,12 +541,13 @@ HVT_TEST(TestDepthGuideBuilder, SetSSAODepthGuide_StoresTheGuideInEverySSAOTaskA
     hvt::DepthGuidePtr const depthGuide = std::make_shared<hvt::DepthGuide>(
         nullptr, HgiTextureHandle(&texture, 1), GfVec2i(200, 150), /*scale=*/4);
 
+    // The guide is wired into the tasks, never into their parameters.
     EXPECT_EQ(hvt::SetSSAODepthGuide(*taskManager, depthGuide), 2u);
     for (SdfPath const& taskPath : { ssaoTaskA, ssaoTaskB })
     {
-        const hvt::SSAOTaskParams params =
-            taskManager->GetTaskValue(taskPath, HdTokens->params).Get<hvt::SSAOTaskParams>();
-        EXPECT_EQ(params.depthGuide, depthGuide);
+        auto const task = dynamic_cast<hvt::SSAOTask const*>(taskManager->GetTask(taskPath).get());
+        ASSERT_TRUE(task);
+        EXPECT_EQ(task->GetDepthGuide(), depthGuide);
     }
     EXPECT_EQ(
         taskManager->GetTaskValue(ssaoTaskA, HdTokens->params).Get<hvt::SSAOTaskParams>().ao.amount,
@@ -558,9 +559,9 @@ HVT_TEST(TestDepthGuideBuilder, SetSSAODepthGuide_StoresTheGuideInEverySSAOTaskA
     EXPECT_EQ(hvt::SetSSAODepthGuide(*taskManager, nullptr), 2u);
     for (SdfPath const& taskPath : { ssaoTaskA, ssaoTaskB })
     {
-        const hvt::SSAOTaskParams params =
-            taskManager->GetTaskValue(taskPath, HdTokens->params).Get<hvt::SSAOTaskParams>();
-        EXPECT_FALSE(params.depthGuide);
+        auto const task = dynamic_cast<hvt::SSAOTask const*>(taskManager->GetTask(taskPath).get());
+        ASSERT_TRUE(task);
+        EXPECT_FALSE(task->GetDepthGuide());
     }
 }
 

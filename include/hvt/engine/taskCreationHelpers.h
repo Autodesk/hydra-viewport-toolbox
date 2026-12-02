@@ -21,6 +21,7 @@
 #include <hvt/engine/selectionSettingsProvider.h>
 #include <hvt/engine/taskManager.h>
 #include <hvt/engine/taskUtils.h>
+#include <hvt/tasks/ambientOcclusion.h>
 #include <hvt/tasks/depthGuide.h>
 
 #include <pxr/imaging/hd/renderIndex.h>
@@ -110,12 +111,30 @@ HVT_API extern std::tuple<PXR_NS::SdfPathVector, PXR_NS::SdfPathVector> CreateDe
     TaskManagerPtr& taskManager, RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
     FnGetLayerSettings const& getLayerSettings, TaskCreationOptions const& options = {});
 
-/// Stores a depth guide in the parameters of every SSAO task of the task manager, preserving
-/// their other parameters (see SSAOTaskParams::depthGuide). The tasks share the guide, so it
-/// stays alive as long as they hold it. Call before ComputeTileLayout, which reads the
-/// stored parameters to compute the tile margin.
+/// Creates the SSAO task, with a commit function that keeps its parameters current before
+/// every render: the effect parameters from the given ones, and the view (camera, framing,
+/// window policy) from the layer settings. The commit function is the single source of the
+/// effect parameters — nothing is duplicated into the initial parameters — and
+/// ComputeTileLayout runs the commit functions first, so their values are seen at planning
+/// time.
+/// \param taskManager The task manager to update.
+/// \param getLayerSettings Callback for accessing the layer settings.
+/// \param ao The ambient occlusion effect parameters, kept current by the commit function.
+/// \param depthGuide The depth guide the task consumes for a tiled render, or null when it
+/// renders untiled (see SSAOTask::SetDepthGuide).
+/// \param atPos The unique identifier of the task where to insert this new task.
+/// \param order The insertion order relative to atPos.
+/// \return The task unique identifier.
+HVT_API extern PXR_NS::SdfPath CreateSSAOTask(TaskManagerPtr& taskManager,
+    FnGetLayerSettings const& getLayerSettings, AmbientOcclusionProperties const& ao = {},
+    DepthGuidePtr const& depthGuide = nullptr, PXR_NS::SdfPath const& atPos = PXR_NS::SdfPath(),
+    TaskManager::InsertionOrder order = TaskManager::InsertionOrder::insertAtEnd);
+
+/// Wires a depth guide into every SSAO task of the task manager (see SSAOTask::SetDepthGuide):
+/// each task holds the guide, so the guide's texture stays alive as long as a task holds it.
+/// The tasks compute their tile margin from the wired guide, so call before ComputeTileLayout.
 /// \param taskManager The task manager holding the SSAO tasks.
-/// \param depthGuide The guide to store, or null to remove the guide from the tasks.
+/// \param depthGuide The guide to wire, or null to remove it from the tasks.
 /// \return The number of SSAO tasks updated.
 HVT_API extern size_t SetSSAODepthGuide(TaskManager& taskManager, DepthGuidePtr const& depthGuide);
 

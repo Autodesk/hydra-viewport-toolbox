@@ -831,9 +831,10 @@ context.run([&]() { result = tiled.Render(settings, hooks); return false; }, sce
 ```
 
 The `useTiledRenderManagerWithSSAO` variant gives the SSAO task a depth guide the manager builds
-and wires itself: the commit function is the single source of the effect parameters (the layout
-computation runs the commit functions first, so nothing is duplicated into the initial
-parameters), and the guide is cleared from the task parameters when the render ends. The
+and wires itself: the task is created with `CreateSSAOTask`, whose commit function is the single
+source of the effect parameters (the layout computation runs the commit functions first, so
+nothing is duplicated into the initial parameters), and the guide is cleared from the SSAO
+tasks when the render ends. The
 `useTiledRenderManagerWithBlur` variant shows a plain screen-space effect whose reach gives the
 tile margin. Both composite without tile seams.
 
