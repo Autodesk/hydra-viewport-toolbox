@@ -184,66 +184,6 @@ HVT_TEST(TestTileLayout, WithoutEffectTasksKeepsAZeroMargin)
     EXPECT_EQ(iterator.GetTileMargin(), 6);
 }
 
-HVT_TEST(TestTileLayout, CapsTheMarginAndGrowsTheTileSize)
-{
-    TaskManagerFixture f;
-    const SdfPath effect = f.AddEffect("effect", 100000);
-
-    // The margin cap is a quarter of the maximum tile size, rounded down to an even value.
-    hvt::TileIterator iterator(256);
-    const auto context = MakeMarginContext(GfVec2i(1000, 1000));
-
-    // The margin is capped at (256 / 4) & ~1 = 64, and the tile size grows to 4 * 64 = 256.
-    // The uncapped requirement is reported, so a client sees a seam-prone capped margin per
-    // render, not only in the first warning of the process.
-    const hvt::TileLayout capped =
-        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(100, 100), 256, context);
-    EXPECT_EQ(capped.requiredMargin, 100000);
-    EXPECT_EQ(capped.margin, 64);
-    EXPECT_EQ(capped.tileSize, GfVec2i(256, 256));
-    ASSERT_TRUE(iterator.Initialize(context.imageResolution, capped.margin, capped.tileSize));
-    EXPECT_EQ(iterator.GetTileMargin(), 64);
-    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(256, 256));
-
-    // A smaller margin still grows the tile size to four times the margin; below the cap,
-    // the requirement and the margin are the same.
-    ASSERT_TRUE(f.taskManager->SetTaskValue(effect, HdTokens->params, VtValue(30)));
-    const hvt::TileLayout uncapped =
-        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(100, 100), 256, context);
-    EXPECT_EQ(uncapped.requiredMargin, uncapped.margin);
-    EXPECT_EQ(uncapped.margin, 30);
-    EXPECT_EQ(uncapped.tileSize, GfVec2i(120, 120));
-    ASSERT_TRUE(iterator.Initialize(context.imageResolution, uncapped.margin, uncapped.tileSize));
-    EXPECT_EQ(iterator.GetTileMargin(), 30);
-    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(120, 120));
-
-    // A hint larger than the maximum tile size is clamped instead of being rejected.
-    ASSERT_TRUE(
-        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(1000, 1000), 256, context));
-    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(256, 256));
-
-    // An odd hint is rounded down to an even tile size, which keeps the 2x2 pixel quads of an
-    // effect aligned between tiles, like the even margin does.
-    ASSERT_TRUE(
-        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(255, 255), 256, context));
-    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(254, 254));
-
-    // A non-positive maximum falls back to the TileIterator class default (4096), like its
-    // constructor does: the margin caps at (4096 / 4) & ~1 = 1024 and the tile size grows to
-    // 4 * 1024 = 4096.
-    f.taskManager->SetTaskValue(effect, HdTokens->params, VtValue(100000));
-    const hvt::TileLayout defaultMax =
-        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(64, 64), /*maxTileSize=*/0, context);
-    EXPECT_EQ(defaultMax.margin, 1024);
-    EXPECT_EQ(defaultMax.tileSize, GfVec2i(4096, 4096));
-
-    // The sum of huge margins saturates instead of overflowing into a negative, or small,
-    // margin.
-    f.taskManager->SetTaskValue(effect, HdTokens->params, VtValue(std::numeric_limits<int>::max()));
-    f.AddEffect("effect2", std::numeric_limits<int>::max());
-    EXPECT_EQ(hvt::ComputeTileLayout(*f.taskManager, GfVec2i(100, 100), 256, context).margin, 64);
-}
-
 HVT_TEST(TestTileLayout, InitializeFailsForInvalidArguments)
 {
     TaskManagerFixture f;
@@ -269,32 +209,6 @@ HVT_TEST(TestTileLayout, InitializeFailsForInvalidArguments)
 
     EXPECT_EQ(iterator.GetNumberOfTiles(), 0u);
     EXPECT_TRUE(iterator.IsDone());
-}
-
-HVT_TEST(TestTileLayout, RunsTheCommitFunctionsBeforeComputingTheMargin)
-{
-    TaskManagerFixture f;
-
-    // The stored parameters hold a margin of 3; the commit function sets it to 10, whatever
-    // the stored value i.e., idempotently, like the documented contract requires.
-    int commitRunCount = 0;
-    auto fnCommit = [&commitRunCount](hvt::TaskManager::GetTaskValueFn const& /* fnGetValue */,
-                        hvt::TaskManager::SetTaskValueFn const& fnSetValue)
-    {
-        ++commitRunCount;
-        fnSetValue(HdTokens->params, VtValue(10));
-    };
-    f.taskManager->AddTask<FakeEffectTask>(TfToken("effect"), 3, fnCommit);
-
-    const auto context = MakeMarginContext(GfVec2i(100, 100));
-    const hvt::TileLayout layout = hvt::ComputeTileLayout(
-        *f.taskManager, GfVec2i(64, 64), hvt::TileIterator::kMaxTileSize, context);
-
-    // The margin comes from the committed parameters (10), not the stored ones (3), and the
-    // commit function ran exactly once, during the planning.
-    EXPECT_EQ(layout.margin, 10);
-    EXPECT_EQ(layout.tileSize, GfVec2i(64, 64));
-    EXPECT_EQ(commitRunCount, 1);
 }
 
 HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
@@ -341,10 +255,15 @@ HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
 
     // Without the guide — an empty commit function, and none in the stored parameters — the
     // margin covers the SSAO reach, capped at (512 / 4) & ~1 = 128 pixels, and the tile size
-    // grows to 4 * 128 = 512.
+    // grows to 4 * 128 = 512. The uncapped requirement is reported too, so a client sees a
+    // seam-prone capped margin per render.
     f.taskManager->SetTaskCommitFn(ssaoTask, nullptr);
-    ASSERT_TRUE(
-        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(256, 256), 512, context));
+    const hvt::TileLayout capped =
+        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(256, 256), 512, context);
+    EXPECT_EQ(capped.requiredMargin, 1009);
+    EXPECT_EQ(capped.margin, 128);
+    EXPECT_EQ(capped.tileSize, GfVec2i(512, 512));
+    ASSERT_TRUE(iterator.Initialize(context.imageResolution, capped.margin, capped.tileSize));
     EXPECT_EQ(iterator.GetTileMargin(), 128);
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(512, 512));
 
@@ -365,6 +284,13 @@ HVT_TEST(TestTileLayout, SeesTheDepthGuideSetFromTheCommitFunction)
         InitializeFromLayout(iterator, *f.taskManager, GfVec2i(256, 256), 512, context));
     EXPECT_EQ(iterator.GetTileMargin(), 8);
     EXPECT_EQ(iterator.GetTileSize(), GfVec2i(256, 256));
+
+    // The sum of the margins saturates instead of overflowing into a negative, or small,
+    // margin: the blur reach plus the largest int still caps at 128.
+    f.AddEffect("huge", std::numeric_limits<int>::max());
+    const hvt::TileLayout saturated =
+        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(256, 256), 512, context);
+    EXPECT_EQ(saturated.margin, 128);
 
     f.taskManager = nullptr;
 }

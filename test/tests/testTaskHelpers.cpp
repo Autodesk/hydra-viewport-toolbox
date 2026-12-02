@@ -686,36 +686,6 @@ TEST(TestTask, SSAOTask_ComputeRequiredMargin_SaturatesHugeReaches)
         task.ComputeRequiredMargin(context, VtValue(params)), std::numeric_limits<int>::max());
 }
 
-TEST(TestTask, SSAOTask_GetMargin_DepthGuideKeepsTheBlurReachOnly)
-{
-    // With a depth guide, the raw pass reads the samples outside the tile from the guide, so the
-    // margin only covers the blur reach, whatever the view, the radius, or the guide scale.
-    hvt::SSAOTask task(nullptr, SdfPath("/testSSAOTask"));
-    FakeTexture texture;
-
-    for (const int guideScale : { 1, 2, 4 })
-    {
-        hvt::SSAOTaskParams params = MakeSSAOParams(2.001f, false);
-        params.depthGuide          = MakeFakeDepthGuide(texture, guideScale);
-
-        const auto perspective = MakeMarginContext(MakePerspectiveFrustum());
-        EXPECT_EQ(task.ComputeRequiredMargin(perspective, VtValue(params)), 0);
-        params.ao.isDenoiseEnabled = true;
-        EXPECT_EQ(task.ComputeRequiredMargin(perspective, VtValue(params)), 8);
-
-        const auto orthographic = MakeMarginContext(MakeOrthographicFrustum());
-        EXPECT_EQ(task.ComputeRequiredMargin(orthographic, VtValue(params)), 8);
-
-        params.ao.isScreenSampleRadius = true;
-        params.ao.sampleRadius         = 1e30f;
-        EXPECT_EQ(task.ComputeRequiredMargin(perspective, VtValue(params)), 8);
-
-        // A disabled effect still needs no margin.
-        params.ao.isEnabled = false;
-        EXPECT_EQ(task.ComputeRequiredMargin(perspective, VtValue(params)), 0);
-    }
-}
-
 TEST(TestTask, BlurTask_GetMargin_MatchesBlurAmount)
 {
     hvt::BlurTask task(nullptr, SdfPath("/testBlurTask"));

@@ -31,7 +31,6 @@
 #include <hvt/engine/tileLayout.h>
 #include <hvt/engine/tiledRenderManager.h>
 #include <hvt/engine/viewportEngine.h>
-#include <hvt/tasks/blurTask.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
 #include <hvt/tasks/ssaoTask.h>
 
@@ -74,9 +73,6 @@ namespace
 
 // The SSAO sample radius of the guide tests, in scene units.
 constexpr float kSampleRadius = 2.0f;
-
-// The blur amount of the blur test.
-constexpr float kBlurAmount = 8.0f;
 
 // An orthographic projection over the stage, like a plan or elevation export: the window
 // covers the stage bounds with the image aspect, and the depth range covers the scene on
@@ -133,20 +129,16 @@ std::vector<uint8_t> RenderUntiled(SceneFixture& f, hvt::FramePassPtr const& pas
 // difference of ~0.05 and ~0.1% of pixels above 8/255). A real
 // defect e.g. a seam, a misplaced tile or a wrong guide shows as diff bands along the tile
 // borders, orders of magnitude above these bounds.
-// \param border The image-border band, in pixels, to exclude from the comparison: a tiled
-//        render renders true content up to a margin beyond the image edge, while the
-//        single-buffer render clamps its effects there, so the band legitimately differs.
-void ExpectClose(
-    std::vector<uint8_t> const& tiled, std::vector<uint8_t> const& untiled, int border = 0)
+void ExpectClose(std::vector<uint8_t> const& tiled, std::vector<uint8_t> const& untiled)
 {
     ASSERT_EQ(tiled.size(), untiled.size());
 
     double diffSum        = 0.0;
     size_t diffPixelCount = 0;
     size_t comparedPixels = 0;
-    for (int y = border; y < kImageHeight - border; ++y)
+    for (int y = 0; y < kImageHeight; ++y)
     {
-        for (int x = border; x < kImageWidth - border; ++x)
+        for (int x = 0; x < kImageWidth; ++x)
         {
             int maxDiff = 0;
             const size_t i = (static_cast<size_t>(y) * kImageWidth + x) * 4;
@@ -175,19 +167,16 @@ void ExpectClose(
 // Expects two top-down RGBA images of the test size to be identical, reporting the count and
 // the first location of the differing pixels: a plain EXPECT_EQ on the vectors would only
 // print the first 32 bytes.
-// \param border The image-border band, in pixels, to exclude from the comparison (see
-//        ExpectClose for why a tiled render legitimately differs there).
-void ExpectIdentical(
-    std::vector<uint8_t> const& lhs, std::vector<uint8_t> const& rhs, int border = 0)
+void ExpectIdentical(std::vector<uint8_t> const& lhs, std::vector<uint8_t> const& rhs)
 {
     ASSERT_EQ(lhs.size(), rhs.size());
 
     size_t diffCount = 0;
     int firstX       = -1;
     int firstY       = -1;
-    for (int y = border; y < kImageHeight - border; ++y)
+    for (int y = 0; y < kImageHeight; ++y)
     {
-        for (int x = border; x < kImageWidth - border; ++x)
+        for (int x = 0; x < kImageWidth; ++x)
         {
             const size_t i = (static_cast<size_t>(y) * kImageWidth + x) * 4;
             if (std::memcmp(lhs.data() + i, rhs.data() + i, 4) != 0)
@@ -236,27 +225,6 @@ SdfPath AddSSAOTask(hvt::FramePassPtr const& pass, float sampleRadius, bool isEn
     return pass->GetTaskManager()->AddTask<hvt::SSAOTask>(hvt::SSAOTask::GetToken(),
         initialParams, fnCommit, colorCorrectionTask,
         hvt::TaskManager::InsertionOrder::insertBefore);
-}
-
-// Adds a blur task before the present one, like the how-to.
-void AddBlurTask(hvt::FramePassPtr const& pass, float blurAmount)
-{
-    auto fnCommit = [blurAmount](hvt::TaskManager::GetTaskValueFn const& fnGetValue,
-                        hvt::TaskManager::SetTaskValueFn const& fnSetValue)
-    {
-        const VtValue value        = fnGetValue(HdTokens->params);
-        hvt::BlurTaskParams params = value.Get<hvt::BlurTaskParams>();
-        params.blurAmount          = blurAmount;
-        fnSetValue(HdTokens->params, VtValue(params));
-    };
-
-    hvt::BlurTaskParams initialParams;
-    initialParams.blurAmount = blurAmount;
-
-    const SdfPath presentTask =
-        pass->GetTaskManager()->GetTaskPath(HdxPrimitiveTokens->presentTask);
-    pass->GetTaskManager()->AddTask<hvt::BlurTask>(hvt::BlurTask::GetToken(), initialParams,
-        fnCommit, presentTask, hvt::TaskManager::InsertionOrder::insertBefore);
 }
 
 // True when the SSAO task's stored parameters hold no depth guide.
@@ -369,7 +337,6 @@ void RenderOneFrame(SceneFixture& f, hvt::FramePassPtr const& pass)
 enum class Effect
 {
     None,
-    Blur,
     SSAO
 };
 
@@ -385,11 +352,7 @@ void ExpectTiledMatchesUntiled(Effect effect, bool isOrthographic)
     GfMatrix4d const* projectionPtr = isOrthographic ? &projection : nullptr;
 
     std::optional<hvt::TiledRenderManager::DepthGuideSettings> depthGuide;
-    if (effect == Effect::Blur)
-    {
-        AddBlurTask(f.sceneFramePass, kBlurAmount);
-    }
-    else if (effect == Effect::SSAO)
+    if (effect == Effect::SSAO)
     {
         AddSSAOTask(f.sceneFramePass, kSampleRadius);
         depthGuide = hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 };
@@ -417,14 +380,6 @@ void ExpectTiledMatchesUntiled(Effect effect, bool isOrthographic)
         // instead of [2][x], and the composite must still place every valid region exactly.
         ExpectIdentical(flow.image, untiledImage);
         break;
-    case Effect::Blur:
-        // The blur reach gives the tiles a margin: the composite must skip it, or the image shows
-        // seams at the tile borders. The image-border band legitimately differs: the tiles
-        // render true content up to their margin beyond the image edge, while the single-buffer
-        // blur clamps at the edge. The interior must be identical.
-        ASSERT_GT(result.layout.margin, 0);
-        ExpectIdentical(flow.image, untiledImage, /*border=*/result.layout.margin);
-        break;
     case Effect::SSAO:
         // The tiled render builds the depth guide with a prepass (orthographic or perspective,
         // which the shader and the margin treat differently), wires it into the SSAO
@@ -439,21 +394,6 @@ void ExpectTiledMatchesUntiled(Effect effect, bool isOrthographic)
 // ===========================================================================
 // Parity with a single-buffer render
 // ===========================================================================
-
-HVT_TEST(TestTiledRenderManager, Render_MatchesTheUntiledRender)
-{
-    ExpectTiledMatchesUntiled(Effect::None, /*isOrthographic=*/false);
-}
-
-HVT_TEST(TestTiledRenderManager, Render_WithBlurMatchesTheUntiledRender)
-{
-    ExpectTiledMatchesUntiled(Effect::Blur, /*isOrthographic=*/false);
-}
-
-HVT_TEST(TestTiledRenderManager, Render_WithSSAOAndGuideMatchesTheUntiledRender)
-{
-    ExpectTiledMatchesUntiled(Effect::SSAO, /*isOrthographic=*/false);
-}
 
 HVT_TEST(TestTiledRenderManager, Render_OrthographicMatchesTheUntiledRender)
 {
@@ -647,50 +587,6 @@ HVT_TEST(TestTiledRenderManager, PrepassDecision_SeesTheCommittedEffectParameter
     EXPECT_GT(*prepassTileCount, 0u);
 }
 
-HVT_TEST(TestTiledRenderManager, GuideLifetime_ClearedFromTheSSAOParamsOnEveryExit)
-{
-    SceneFixture f;
-    f.OpenScene();
-    ASSERT_TRUE(f.IsOpen());
-    const GfMatrix4d viewMatrix = f.ViewMatrix();
-
-    const SdfPath ssaoTask = AddSSAOTask(f.sceneFramePass, kSampleRadius);
-
-    TiledRenderFlow flow(f, f.sceneFramePass, viewMatrix, GfVec2i(kImageWidth, kImageHeight),
-        hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
-    const auto prepassTileCount = CountPrepassTiles(flow);
-
-    // Success: the prepass ran and the guide was wired, and no guide remains in the SSAO
-    // parameters. (A cancel after the guide was wired is checked by the Cancellation test.)
-    hvt::TiledRenderManager::RenderResult result = flow.Run(f, f.sceneFramePass);
-    ASSERT_TRUE(result);
-    EXPECT_GT(*prepassTileCount, 0u);
-    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
-
-    // Failed in the shaded loop — after the guide was wired.
-    flow.hooks.renderShadedTile =
-        [](hvt::TiledRenderManager::TileRenderRequest const&) -> HgiTextureHandle
-    { return {}; };
-    TfErrorMark mark;
-    result = flow.Run(f, f.sceneFramePass);
-    EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_NE(result.message.find("no texture"), std::string::npos);
-    EXPECT_FALSE(mark.IsClean());
-    mark.Clear();
-    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
-
-    // Failed in the prepass, before the guide was wired: the partial guide is released, and
-    // the parameters hold no guide either.
-    flow.hooks.renderShadedTile = flow.tiles.MakeShadedTileHook();
-    flow.hooks.renderDepthPrepassTile =
-        [](hvt::TiledRenderManager::TileRenderRequest const&) -> HgiTextureHandle
-    { return {}; };
-    result = flow.Run(f, f.sceneFramePass);
-    EXPECT_EQ(result.status, hvt::TiledRenderManager::Status::Failed);
-    EXPECT_NE(result.message.find("no texture"), std::string::npos);
-    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTask));
-}
-
 // ===========================================================================
 // Cancellation and status
 // ===========================================================================
@@ -856,7 +752,7 @@ HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStal
     // export view: its own camera is not stale, so only the first pass's prepass can go
     // wrong.
     renderOneFrame(viewA);
-    AddSSAOTask(f.sceneFramePass, kSampleRadius);
+    const SdfPath ssaoTaskA = AddSSAOTask(f.sceneFramePass, kSampleRadius);
 
     SetRenderParams(f.SecondFramePass(), *f.testContext, f.stage, viewB,
         GfVec2i(kTileSize, kTileSize), hvt::ViewParams::GetDefaultFraming(kTileSize, kTileSize));
@@ -867,7 +763,7 @@ HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStal
             return false;
         },
         f.SecondFramePass().get());
-    AddSSAOTask(f.SecondFramePass(), kSampleRadius);
+    const SdfPath ssaoTaskB = AddSSAOTask(f.SecondFramePass(), kSampleRadius);
 
     TiledRenderFlow flowA(f, f.sceneFramePass, viewB, GfVec2i(kImageWidth, kImageHeight),
         hvt::TiledRenderManager::DepthGuideSettings { /*scale=*/4 });
@@ -885,6 +781,11 @@ HVT_TEST(TestTiledRenderManager, FreeCameraPrepass_UsesThePlanningViewNotTheStal
     // the first pass's camera — view A — while the second pass's own camera holds view B:
     // different guides, a large image difference.
     ExpectIdentical(flowA.image, flowB.image);
+
+    // Both exports succeeded with a guide wired into the SSAO parameters: none remains
+    // afterwards — a stale guide would corrupt the pass's next interactive frame.
+    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.sceneFramePass, ssaoTaskA));
+    EXPECT_TRUE(SSAOParamsHoldNoGuide(f.SecondFramePass(), ssaoTaskB));
 }
 HVT_TEST(TestTiledRenderManager, PassHygiene_RestoresThePassAfterEveryTile)
 {

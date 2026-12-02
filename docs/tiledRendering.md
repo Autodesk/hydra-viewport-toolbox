@@ -245,10 +245,10 @@ integration.
 
 | File | Pins |
 |------|------|
-| `testTileLayout.cpp` | The commit-function visibility, the margin summing, the cap/even/grow policy, the uncapped requirement reported. |
+| `testTileLayout.cpp` | The commit-function visibility, the margin summing (saturating instead of overflowing), the cap/even/grow policy, the uncapped requirement reported. |
 | `testTileIterator.cpp` | The tiling math: partial edge tiles, margins, the row-by-row visit order. |
 | `testDepthGuideBuilder.cpp` | The prepass margin values, guide-texel ownership (each written exactly once), GPU vs CPU reduction parity, the framing contract, no color buffer, `Reset`. |
-| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (plain, blur, SSAO + guide, orthographic), planning (the world extent shrinks the margin, `MakeMarginContext` from the pass params), non-positive settings fallback, the prepass decision (skipped without a live consumer, run for commit-set parameters), the guide lifetime on every exit path, cancellation mid-prepass and mid-tiles, failure paths, hand-written hooks matching `FramePassTileRenderer`'s, the free-camera prepass, pass hygiene. |
+| `testTiledRenderManager.cpp` | Tiled vs single-buffer parity (orthographic, plain and with SSAO + guide), planning (the world extent shrinks the margin, `MakeMarginContext` from the pass params), non-positive settings fallback, the prepass decision (skipped without a live consumer, run for commit-set parameters), the guide cleared from the SSAO parameters on cancel and success exits, cancellation mid-prepass and mid-tiles, failure paths, the free-camera prepass, pass hygiene. |
 
 ## How-tos
 
