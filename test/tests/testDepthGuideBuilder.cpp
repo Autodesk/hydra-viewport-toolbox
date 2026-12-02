@@ -28,9 +28,9 @@
 #include <hvt/engine/tileIterator.h>
 #include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/aovInputTask.h>
-#include <hvt/tasks/depthGuide.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
 #include <hvt/tasks/ssaoTask.h>
+#include <hvt/tasks/textureObject.h>
 #include <hvt/tasks/tileFramingUtils.h>
 
 #include <pxr/base/gf/matrix4d.h>
@@ -367,8 +367,8 @@ HVT_TEST(TestDepthGuideBuilder, Build_MatchesAMinReduceOfTheUntiledDepthOnTheGpu
     for (const int scale : { 1, 2, 4 })
     {
         hvt::DepthGuideBuilder gpuBuilder(context._backend->hgi());
-        hvt::DepthGuidePtr const gpuDepthGuide = gpuBuilder.Build(*f.PrepassFramePass(),
-            imageSize, scale, GfVec2i(kTileSize, kTileSize), renderTileFn);
+        hvt::TextureObjectPtr const gpuDepthGuide = gpuBuilder.Build(
+            *f.PrepassFramePass(), imageSize, scale, GfVec2i(kTileSize, kTileSize), renderTileFn);
         ASSERT_TRUE(gpuDepthGuide);
         EXPECT_EQ(gpuDepthGuide->GetScale(), scale);
         EXPECT_EQ(gpuDepthGuide->GetImageSize(), imageSize);
@@ -408,7 +408,7 @@ HVT_TEST(TestDepthGuideBuilder, Build_MatchesAMinReduceOfTheUntiledDepthOnTheGpu
         {
             hvt::DepthGuideBuilder cpuBuilder(
                 context._backend->hgi(), hvt::DepthGuideBuilder::Reduction::Cpu);
-            hvt::DepthGuidePtr const cpuDepthGuide = cpuBuilder.Build(*f.PrepassFramePass(),
+            hvt::TextureObjectPtr const cpuDepthGuide = cpuBuilder.Build(*f.PrepassFramePass(),
                 imageSize, scale, GfVec2i(kTileSize, kTileSize), renderTileFn);
             ASSERT_TRUE(cpuDepthGuide);
             EXPECT_EQ(
@@ -538,7 +538,7 @@ HVT_TEST(TestDepthGuideBuilder, SetSSAODepthGuide_WiresTheGuideIntoEverySSAOTask
 
     // The guide texture is never read: the guide only has to be a valid object.
     FakeTexture texture;
-    hvt::DepthGuidePtr const depthGuide = std::make_shared<hvt::DepthGuide>(
+    hvt::TextureObjectPtr const depthGuide = std::make_shared<hvt::TextureObject>(
         nullptr, HgiTextureHandle(&texture, 1), GfVec2i(200, 150), /*scale=*/4);
 
     // The guide is wired into the tasks, never into their parameters.
@@ -576,7 +576,7 @@ HVT_TEST(TestDepthGuideBuilder, BuiltGuide_OutlivesARebuildAndTheBuilder)
     const auto renderTileFn =
         MakeRenderTileFn(*f.testContext, f.stage, f.PrepassFramePass(), viewMatrix);
 
-    hvt::DepthGuidePtr firstGuide;
+    hvt::TextureObjectPtr firstGuide;
     std::vector<float> firstTexels;
     {
         hvt::DepthGuideBuilder builder(hgi);
@@ -586,7 +586,7 @@ HVT_TEST(TestDepthGuideBuilder, BuiltGuide_OutlivesARebuildAndTheBuilder)
         firstTexels = readBackFloatTexture(hgi, firstGuide->GetTexture());
 
         // A rebuild hands out a new guide, and leaves the first one untouched.
-        hvt::DepthGuidePtr const secondGuide =
+        hvt::TextureObjectPtr const secondGuide =
             builder.Build(*f.PrepassFramePass(), GfVec2i(kImageWidth, kImageHeight), /*scale=*/2,
                 GfVec2i(kTileSize, kTileSize), renderTileFn);
         ASSERT_TRUE(secondGuide);

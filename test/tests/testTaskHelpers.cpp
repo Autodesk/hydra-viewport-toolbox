@@ -18,13 +18,13 @@
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/blurTask.h>
 #include <hvt/tasks/composeTask.h>
-#include <hvt/tasks/depthGuide.h>
 #include <hvt/tasks/flashPickTask.h>
 #include <hvt/tasks/fxaaTask.h>
 #include <hvt/tasks/pickViewParams.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
 #include <hvt/tasks/resources.h>
 #include <hvt/tasks/ssaoTask.h>
+#include <hvt/tasks/textureObject.h>
 // clang-format off
 #if !defined(ADSK_OPENUSD_PENDING)
 #include <hvt/tasks/visualizeAovTask.h>
@@ -386,25 +386,25 @@ TEST(TestTask, SSAOTaskParams_Inequality_DifferentView)
 namespace
 {
 
-// A depth guide that does not own its (fake) texture: there is no Hgi to destroy it.
-hvt::DepthGuidePtr MakeFakeDepthGuide(FakeTexture& texture, int scale = 4)
+// A texture object that does not own its (fake) texture: there is no Hgi to destroy it.
+hvt::TextureObjectPtr MakeFakeTextureObject(FakeTexture& texture, int scale = 4)
 {
-    return std::make_shared<hvt::DepthGuide>(
+    return std::make_shared<hvt::TextureObject>(
         nullptr, HgiTextureHandle(&texture, 1), GfVec2i(4, 4), scale);
 }
 
 } // anonymous namespace
 
-TEST(TestTask, DepthGuide_KeepsItsScaleAndImageSize)
+TEST(TestTask, TextureObject_KeepsItsScaleAndImageSize)
 {
     FakeTexture texture;
-    const hvt::DepthGuidePtr guide = MakeFakeDepthGuide(texture, 2);
+    const hvt::TextureObjectPtr guide = MakeFakeTextureObject(texture, 2);
     EXPECT_EQ(guide->GetScale(), 2);
     EXPECT_EQ(guide->GetImageSize(), GfVec2i(4, 4));
     EXPECT_TRUE(guide->GetTexture());
 
     // A non-positive scale is the full resolution.
-    EXPECT_EQ(MakeFakeDepthGuide(texture, 0)->GetScale(), 1);
+    EXPECT_EQ(MakeFakeTextureObject(texture, 0)->GetScale(), 1);
 }
 
 TEST(TestTask, ViewProperties_Equality_SameValues)

@@ -23,8 +23,8 @@
 #include <hvt/engine/tileLayout.h>
 #include <hvt/engine/viewportEngine.h>
 
-#include <hvt/tasks/depthGuide.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
+#include <hvt/tasks/textureObject.h>
 
 #include <pxr/base/gf/frustum.h>
 #include <pxr/base/gf/vec2i.h>
@@ -225,7 +225,7 @@ HVT_TEST(TestTileLayout, SeesTheDepthGuideWiredIntoTheSSAOTask)
     ASSERT_TRUE(guideTexture);
     // The guide owns the texture, and destroys it with the last task holding it.
     auto const guide =
-        std::make_shared<hvt::DepthGuide>(hgi, guideTexture, GfVec2i(1000, 1000), /*scale=*/4);
+        std::make_shared<hvt::TextureObject>(hgi, guideTexture, GfVec2i(1000, 1000), /*scale=*/4);
 
     // An SSAO effect whose reach, at the near plane of a 90 degree frustum, exceeds the margin
     // cap: 2.001 units * 500 pixels per unit = 1001 pixels, plus 8 pixels of blur. The task is

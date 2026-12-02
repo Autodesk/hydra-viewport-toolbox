@@ -183,7 +183,7 @@ outside the current tile; it is wired into the SSAO tasks with
 - `ChooseScale(imageSize, budgetBytes)` — the smallest of {1, 2, 4} whose guide fits the byte
   budget and the maximum texture dimension.
 
-The guide is shared (`DepthGuidePtr`): it outlives the builder, and a rebuild leaves the guides
+The guide is shared (`TextureObjectPtr`): it outlives the builder, and a rebuild leaves the guides
 already handed out untouched. `Reset()` releases the guide being built and the builder's
 reference to a completed one.
 

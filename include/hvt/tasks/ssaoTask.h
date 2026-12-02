@@ -16,8 +16,8 @@
 #include <hvt/api.h>
 
 #include <hvt/tasks/ambientOcclusion.h>
-#include <hvt/tasks/depthGuide.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
+#include <hvt/tasks/textureObject.h>
 
 // clang-format off
 #if __clang__
@@ -157,17 +157,17 @@ public:
         PXR_NS::VtValue const& params) const override;
 
     /// Wires the full-image depth guide the task consumes for a tiled render: the depth of the
-    /// samples that fall outside the render buffer but inside the full image (see DepthGuide
+    /// samples that fall outside the render buffer but inside the full image (see TextureObject
     /// and DepthGuideBuilder). The task holds the guide, so its texture lives as long as the
     /// task does. The guide is wired at run time and must not outlive the render that wired it,
     /// so it is cleared on that render's every exit path — a lifetime a task parameter cannot
     /// express, since a commit function only writes what it captured. It is task state instead;
     /// the commit function stays the single writer of the parameters.
     /// \param depthGuide The guide to consume, or null to remove it.
-    void SetDepthGuide(DepthGuidePtr const& depthGuide) { _depthGuide = depthGuide; }
+    void SetDepthGuide(TextureObjectPtr const& depthGuide) { _depthGuide = depthGuide; }
 
     /// Returns the depth guide wired into the task, or null.
-    DepthGuidePtr const& GetDepthGuide() const { return _depthGuide; }
+    TextureObjectPtr const& GetDepthGuide() const { return _depthGuide; }
 
 protected:
     /// Sync the render pass resources
@@ -241,7 +241,7 @@ private:
     SSAOTaskParams _params;
     // The depth guide wired for a tiled render (see SetDepthGuide): task state, not a
     // parameter, so a render can swap and clear it without touching the parameters.
-    DepthGuidePtr _depthGuide;
+    TextureObjectPtr _depthGuide;
     const PXR_NS::HdCamera* _pCamera = nullptr;
     RawUniforms _rawUniforms;
     BlurUniforms _blurUniforms;

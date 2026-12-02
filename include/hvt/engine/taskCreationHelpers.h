@@ -22,7 +22,7 @@
 #include <hvt/engine/taskManager.h>
 #include <hvt/engine/taskUtils.h>
 #include <hvt/tasks/ambientOcclusion.h>
-#include <hvt/tasks/depthGuide.h>
+#include <hvt/tasks/textureObject.h>
 
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/tokens.h>
@@ -127,7 +127,7 @@ HVT_API extern std::tuple<PXR_NS::SdfPathVector, PXR_NS::SdfPathVector> CreateDe
 /// \return The task unique identifier.
 HVT_API extern PXR_NS::SdfPath CreateSSAOTask(TaskManagerPtr& taskManager,
     FnGetLayerSettings const& getLayerSettings, AmbientOcclusionProperties const& ao = {},
-    DepthGuidePtr const& depthGuide = nullptr, PXR_NS::SdfPath const& atPos = PXR_NS::SdfPath(),
+    TextureObjectPtr const& depthGuide = nullptr, PXR_NS::SdfPath const& atPos = PXR_NS::SdfPath(),
     TaskManager::InsertionOrder order = TaskManager::InsertionOrder::insertAtEnd);
 
 /// Wires a depth guide into every SSAO task of the task manager (see SSAOTask::SetDepthGuide):
@@ -136,7 +136,8 @@ HVT_API extern PXR_NS::SdfPath CreateSSAOTask(TaskManagerPtr& taskManager,
 /// \param taskManager The task manager holding the SSAO tasks.
 /// \param depthGuide The guide to wire, or null to remove it from the tasks.
 /// \return The number of SSAO tasks updated.
-HVT_API extern size_t SetSSAODepthGuide(TaskManager& taskManager, DepthGuidePtr const& depthGuide);
+HVT_API extern size_t SetSSAODepthGuide(
+    TaskManager& taskManager, TextureObjectPtr const& depthGuide);
 
 /// Creates the lighting task.
 /// \param taskManager The task manager to update.

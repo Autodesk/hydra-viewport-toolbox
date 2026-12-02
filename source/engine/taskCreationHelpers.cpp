@@ -449,7 +449,7 @@ std::tuple<SdfPathVector, SdfPathVector> CreateDepthTasks(TaskManagerPtr& taskMa
 }
 
 SdfPath CreateSSAOTask(TaskManagerPtr& taskManager, FnGetLayerSettings const& getLayerSettings,
-    AmbientOcclusionProperties const& ao, DepthGuidePtr const& depthGuide, SdfPath const& atPos,
+    AmbientOcclusionProperties const& ao, TextureObjectPtr const& depthGuide, SdfPath const& atPos,
     TaskManager::InsertionOrder order)
 {
     // The commit function reads the stored parameters and replaces the effect and view fields,
@@ -494,7 +494,7 @@ SdfPath CreateSSAOTask(TaskManagerPtr& taskManager, FnGetLayerSettings const& ge
     return taskPath;
 }
 
-size_t SetSSAODepthGuide(TaskManager& taskManager, DepthGuidePtr const& depthGuide)
+size_t SetSSAODepthGuide(TaskManager& taskManager, TextureObjectPtr const& depthGuide)
 {
     SdfPathVector taskPaths;
     taskManager.GetTaskPaths(TaskFlagsBits::kAllTaskBits, /*ignoreDisabled=*/false, taskPaths);

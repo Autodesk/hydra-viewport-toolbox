@@ -178,7 +178,7 @@ int DepthGuideBuilder::GetDepthPrepassMargin(int scale)
     return margin + (margin & 1);
 }
 
-DepthGuidePtr DepthGuideBuilder::Build(FramePass& prepassFramePass, GfVec2i const& imageSize,
+TextureObjectPtr DepthGuideBuilder::Build(FramePass& prepassFramePass, GfVec2i const& imageSize,
     int scale, GfVec2i const& prepassTileSizeHint, RenderTileFn const& renderTile)
 {
     if (!renderTile)
@@ -322,7 +322,7 @@ bool DepthGuideBuilder::Begin(GfVec2i const& imageSize, int scale)
 
     // The guide owns the texture from here on: the builder and every holder of the built guide
     // share it.
-    _guide = std::make_shared<DepthGuide>(_hgi, _guideTexture, imageSize, scale);
+    _guide = std::make_shared<TextureObject>(_hgi, _guideTexture, imageSize, scale);
 
     _imageSize         = imageSize;
     _guideSize         = guideSize;
@@ -440,7 +440,7 @@ bool DepthGuideBuilder::IsComplete() const
     return _accumulatedTexels == guideTexelCount;
 }
 
-DepthGuidePtr DepthGuideBuilder::GetGuide() const
+TextureObjectPtr DepthGuideBuilder::GetGuide() const
 {
     return IsComplete() ? _guide : nullptr;
 }

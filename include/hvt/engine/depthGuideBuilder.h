@@ -16,7 +16,7 @@
 #include <hvt/api.h>
 
 #include <hvt/engine/tileIterator.h>
-#include <hvt/tasks/depthGuide.h>
+#include <hvt/tasks/textureObject.h>
 
 // clang-format off
 #if defined(__clang__)
@@ -62,7 +62,7 @@ namespace HVT_NS
 
 class FramePass;
 
-/// Builds the depth guide of the SSAO task for a tiled render (see DepthGuide and
+/// Builds the depth guide of the SSAO task for a tiled render (see TextureObject and
 /// SSAOTask::SetDepthGuide).
 ///
 /// The guide is a full-image R32F texture holding, per texel, the raw depth of the closest
@@ -78,7 +78,7 @@ class FramePass;
 ///
 /// \code
 /// HVT_NS::DepthGuideBuilder guideBuilder(hgi);
-/// if (HVT_NS::DepthGuidePtr guide =
+/// if (HVT_NS::TextureObjectPtr guide =
 ///         guideBuilder.Build(depthFramePass, imageSize, /*scale=*/4, tileSize, renderTile))
 /// {
 ///     HVT_NS::SetSSAODepthGuide(*framePass.GetTaskManager(), guide);
@@ -158,7 +158,7 @@ public:
     /// size is a good default.
     /// \param renderTile Renders one prepass tile (see RenderTileFn).
     /// \return The complete guide, or null on invalid arguments or a failure.
-    DepthGuidePtr Build(FramePass& prepassFramePass, PXR_NS::GfVec2i const& imageSize, int scale,
+    TextureObjectPtr Build(FramePass& prepassFramePass, PXR_NS::GfVec2i const& imageSize, int scale,
         PXR_NS::GfVec2i const& prepassTileSizeHint, RenderTileFn const& renderTile);
 
     /// Starts a new guide for an image size and scale, releasing the builder's reference to any
@@ -184,7 +184,7 @@ public:
     bool IsComplete() const;
 
     /// Returns the guide once complete (see IsComplete), or null.
-    DepthGuidePtr GetGuide() const;
+    TextureObjectPtr GetGuide() const;
 
     /// Releases the guide being built and the builder's reference to a completed one, without
     /// touching the guides already handed out: they stay alive with their holders. The GPU
@@ -213,7 +213,7 @@ private:
     Reduction _reduction { Reduction::Gpu };
 
     // The guide being built, and its texture.
-    std::shared_ptr<DepthGuide> _guide;
+    std::shared_ptr<TextureObject> _guide;
     PXR_NS::HgiTextureHandle _guideTexture;
     int _scale { 0 };
     PXR_NS::GfVec2i _imageSize { 0, 0 };

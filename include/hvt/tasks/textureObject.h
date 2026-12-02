@@ -53,35 +53,39 @@ PXR_NAMESPACE_CLOSE_SCOPE
 namespace HVT_NS
 {
 
-/// A full-image depth guide for tiled renders: an R32F texture holding, per texel, the raw depth
-/// of the closest surface of its scale x scale block of image pixels, in the row order of the
-/// backend's textures (see DepthGuideBuilder and SSAOTask::SetDepthGuide).
+/// A GPU texture object holding a full image, downsampled by an integer scale, that a task
+/// rendering one region of the image consults for context outside its render buffer, in the
+/// row order of the backend's textures. The object owns its texture: the destructor destroys
+/// it through the Hgi instance that created it. What the texels hold is the producer's
+/// choice; DepthGuideBuilder, for one, min-reduces the raw depth of the closest surface of
+/// each scale x scale block of image pixels, which the SSAO task samples for occluders
+/// outside its render buffer (see SSAOTask::SetDepthGuide).
 ///
-/// The guide is shared through DepthGuidePtr: the texture lives as long as any holder, e.g. the
-/// parameters of a task, so no holder can be left with a destroyed texture.
-/// \note The Hgi instance must outlive every guide it created.
-class HVT_API DepthGuide
+/// The object is shared through TextureObjectPtr: the texture lives as long as any holder,
+/// e.g. the state of a task, so no holder can be left with a destroyed texture.
+/// \note The Hgi instance must outlive every object it created.
+class HVT_API TextureObject
 {
 public:
     /// Constructor.
-    /// \param hgi The Hgi instance that destroys the texture with the guide, or null when the
-    /// guide does not own the texture (the caller then keeps it alive).
-    /// \param texture The guide texture.
-    /// \param imageSize The full image size the guide covers, in pixels.
-    /// \param scale The downsampling scale; the guide is ceil(imageSize / scale) texels.
-    DepthGuide(PXR_NS::Hgi* hgi, PXR_NS::HgiTextureHandle const& texture,
+    /// \param hgi The Hgi instance that destroys the texture with the object, or null when the
+    /// object does not own the texture (the caller then keeps it alive).
+    /// \param texture The texture.
+    /// \param imageSize The full image size the texture covers, in pixels.
+    /// \param scale The downsampling scale; the texture is ceil(imageSize / scale) texels.
+    TextureObject(PXR_NS::Hgi* hgi, PXR_NS::HgiTextureHandle const& texture,
         PXR_NS::GfVec2i const& imageSize, int scale);
 
-    /// Destructor; destroys the texture when the guide owns it.
-    ~DepthGuide();
+    /// Destructor; destroys the texture when the object owns it.
+    ~TextureObject();
 
-    DepthGuide(DepthGuide const&)            = delete;
-    DepthGuide& operator=(DepthGuide const&) = delete;
+    TextureObject(TextureObject const&)            = delete;
+    TextureObject& operator=(TextureObject const&) = delete;
 
-    /// Returns the guide texture.
+    /// Returns the texture.
     PXR_NS::HgiTextureHandle const& GetTexture() const { return _texture; }
 
-    /// Returns the full image size the guide covers, in pixels.
+    /// Returns the full image size the texture covers, in pixels.
     PXR_NS::GfVec2i const& GetImageSize() const { return _imageSize; }
 
     /// Returns the downsampling scale; 1 is the full resolution.
@@ -94,7 +98,7 @@ private:
     int _scale { 1 };
 };
 
-/// A shared, read-only depth guide.
-using DepthGuidePtr = std::shared_ptr<DepthGuide const>;
+/// A shared, read-only texture object.
+using TextureObjectPtr = std::shared_ptr<TextureObject const>;
 
 } // namespace HVT_NS

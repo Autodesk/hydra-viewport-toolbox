@@ -375,7 +375,7 @@ TiledRenderManager::RenderResult TiledRenderManager::Render(
         // The guide is only ever read from here on; the Vulkan backend needs the explicit
         // transition. This is the epilogue of DepthGuideBuilder::Build, driven directly here
         // so the prepass can be cancelled and go through the client's hooks.
-        const DepthGuidePtr guide = _builder->GetGuide();
+        const TextureObjectPtr guide = _builder->GetGuide();
         guide->GetTexture()->SubmitLayoutChange(HgiTextureUsageBitsShaderRead);
         SetSSAODepthGuide(*_taskManager, guide);
         guideGuard.wired = true;

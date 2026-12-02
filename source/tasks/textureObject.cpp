@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <hvt/tasks/depthGuide.h>
+#include <hvt/tasks/textureObject.h>
 
 #include <pxr/imaging/hgi/hgi.h>
 
@@ -23,13 +23,13 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace HVT_NS
 {
 
-DepthGuide::DepthGuide(
+TextureObject::TextureObject(
     Hgi* hgi, HgiTextureHandle const& texture, GfVec2i const& imageSize, int scale) :
     _hgi(hgi), _texture(texture), _imageSize(imageSize), _scale(std::max(1, scale))
 {
 }
 
-DepthGuide::~DepthGuide()
+TextureObject::~TextureObject()
 {
     if (_hgi && _texture)
     {
