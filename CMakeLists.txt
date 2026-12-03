@@ -183,6 +183,14 @@ endif()
 
 if (OPENUSD_INSTALL_PATH AND EXISTS "${OPENUSD_INSTALL_PATH}")
     set(pxr_DIR "${OPENUSD_INSTALL_PATH}")
+    # An OpenUSD install made by build_usd.py also holds its dependencies (e.g. TBB), which
+    # pxrConfig.cmake looks up with find_dependency().
+    list(APPEND CMAKE_PREFIX_PATH "${OPENUSD_INSTALL_PATH}")
+    # An OpenUSD built with HgiVulkan links Vulkan::Vulkan, but pxrConfig.cmake does not look it
+    # up, so the consumer must (e.g. from the Vulkan SDK pointed to by VULKAN_SDK).
+    if (NOT TARGET Vulkan::Vulkan)
+        find_package(Vulkan QUIET COMPONENTS shaderc_combined)
+    endif()
     if (_MULTI_CONFIG AND "Debug" IN_LIST CMAKE_CONFIGURATION_TYPES)
         if (NOT OPENUSD_INSTALL_PATH_DEBUG OR NOT EXISTS "${OPENUSD_INSTALL_PATH_DEBUG}")
             if(WIN32)
@@ -210,6 +218,12 @@ endif()
 # Find OpenUSD if not already found.
 if (NOT pxr_FOUND)
     find_package(pxr CONFIG REQUIRED NO_CMAKE_FIND_ROOT_PATH)
+endif()
+
+# A monolithic OpenUSD build exports its per-library targets (hd, hdx, ...) as INTERFACE targets
+# without any library; all the code is in usd_m, which consumers must link explicitly.
+if (TARGET usd_m)
+    link_libraries(usd_m)
 endif()
 
 #---------------------------------------------------------------------------------------------------
