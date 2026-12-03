@@ -38,6 +38,8 @@ PXR_NAMESPACE_OPEN_SCOPE
     (role) \
     (rootPaths) \
     (aovs) \
+    (lighting) \
+    (skydome) \
     (steps) \
     (main) \
     (overlay) \
@@ -85,6 +87,18 @@ public:
     HVT_API
     HdTokenArrayDataSourceHandle GetAovs() const;
 
+    /// Whether the pass computes lighting, once for all its steps: the lights
+    /// and, when enabled at runtime, their shadows. Only lit steps use it
+    /// (see the enableLighting member of draw steps). Unset: false.
+    HVT_API
+    HdBoolDataSourceHandle GetLighting() const;
+
+    /// Whether the background shows the active dome light (the first one if
+    /// the scene has several), as seen from the camera, before the steps. The
+    /// dome light lights the scene either way (see lighting). Unset: false.
+    HVT_API
+    HdBoolDataSourceHandle GetSkydome() const;
+
     /// The steps, in execution order. Adding, removing or reordering steps
     /// changes the pipeline topology.
     HVT_API
@@ -108,6 +122,8 @@ public:
         const HdTokenDataSourceHandle &role,
         const HdPathArrayDataSourceHandle &rootPaths,
         const HdTokenArrayDataSourceHandle &aovs,
+        const HdBoolDataSourceHandle &lighting,
+        const HdBoolDataSourceHandle &skydome,
         const HdVectorDataSourceHandle &steps
     );
 
@@ -130,6 +146,12 @@ public:
         Builder &SetAovs(
             const HdTokenArrayDataSourceHandle &aovs);
         HVT_API
+        Builder &SetLighting(
+            const HdBoolDataSourceHandle &lighting);
+        HVT_API
+        Builder &SetSkydome(
+            const HdBoolDataSourceHandle &skydome);
+        HVT_API
         Builder &SetSteps(
             const HdVectorDataSourceHandle &steps);
 
@@ -141,6 +163,8 @@ public:
         HdTokenDataSourceHandle _role;
         HdPathArrayDataSourceHandle _rootPaths;
         HdTokenArrayDataSourceHandle _aovs;
+        HdBoolDataSourceHandle _lighting;
+        HdBoolDataSourceHandle _skydome;
         HdVectorDataSourceHandle _steps;
 
     };

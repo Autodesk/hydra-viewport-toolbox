@@ -53,6 +53,20 @@ HdRenderPipelineSchema::GetAovs() const
         HdRenderPipelineSchemaTokens->aovs);
 }
 
+HdBoolDataSourceHandle
+HdRenderPipelineSchema::GetLighting() const
+{
+    return _GetTypedDataSource<HdBoolDataSource>(
+        HdRenderPipelineSchemaTokens->lighting);
+}
+
+HdBoolDataSourceHandle
+HdRenderPipelineSchema::GetSkydome() const
+{
+    return _GetTypedDataSource<HdBoolDataSource>(
+        HdRenderPipelineSchemaTokens->skydome);
+}
+
 HdRenderPipelineStepVectorSchema
 HdRenderPipelineSchema::GetSteps() const
 {
@@ -66,11 +80,13 @@ HdRenderPipelineSchema::BuildRetained(
         const HdTokenDataSourceHandle &role,
         const HdPathArrayDataSourceHandle &rootPaths,
         const HdTokenArrayDataSourceHandle &aovs,
+        const HdBoolDataSourceHandle &lighting,
+        const HdBoolDataSourceHandle &skydome,
         const HdVectorDataSourceHandle &steps
 )
 {
-    TfToken _names[4];
-    HdDataSourceBaseHandle _values[4];
+    TfToken _names[6];
+    HdDataSourceBaseHandle _values[6];
 
     size_t _count = 0;
 
@@ -87,6 +103,16 @@ HdRenderPipelineSchema::BuildRetained(
     if (aovs) {
         _names[_count] = HdRenderPipelineSchemaTokens->aovs;
         _values[_count++] = aovs;
+    }
+
+    if (lighting) {
+        _names[_count] = HdRenderPipelineSchemaTokens->lighting;
+        _values[_count++] = lighting;
+    }
+
+    if (skydome) {
+        _names[_count] = HdRenderPipelineSchemaTokens->skydome;
+        _values[_count++] = skydome;
     }
 
     if (steps) {
@@ -121,6 +147,22 @@ HdRenderPipelineSchema::Builder::SetAovs(
 }
 
 HdRenderPipelineSchema::Builder &
+HdRenderPipelineSchema::Builder::SetLighting(
+    const HdBoolDataSourceHandle &lighting)
+{
+    _lighting = lighting;
+    return *this;
+}
+
+HdRenderPipelineSchema::Builder &
+HdRenderPipelineSchema::Builder::SetSkydome(
+    const HdBoolDataSourceHandle &skydome)
+{
+    _skydome = skydome;
+    return *this;
+}
+
+HdRenderPipelineSchema::Builder &
 HdRenderPipelineSchema::Builder::SetSteps(
     const HdVectorDataSourceHandle &steps)
 {
@@ -135,6 +177,8 @@ HdRenderPipelineSchema::Builder::Build()
         _role,
         _rootPaths,
         _aovs,
+        _lighting,
+        _skydome,
         _steps
     );
 }

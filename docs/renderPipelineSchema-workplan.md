@@ -193,7 +193,8 @@ with HVT, carrying an opaque payload that only HVT + Revit implement and that Fl
 ```
 renderPipelines/<passName>
     role, rootPaths, aovs
-    lighting                     planned: one light task and one shadow task, before the steps
+    lighting                     one light task and one shadow task, before the steps
+    skydome                      the dome light as the background, after lighting, before the steps
     steps: ordered vector
         { name, type, enabled, <type params> }
         type = draw        → draw { materialTag, rootPaths, repr, depthTest, depthWrite,
@@ -219,10 +220,10 @@ the rest is proposed.
 
 ## Status
 
-Implemented: the draw step (case 1) and its builder, `CreateRenderPipelineTasks`
+Implemented: the draw step (case 1), the pipeline's `lighting` and `skydome`, and their builder, `CreateRenderPipelineTasks`
 (`include/hvt/engine/renderPipelineTasks.h`). `TestRenderPipelineTasks.revitDrawTasks` compares
 the schema-built tasks with the port of `createRevitTasks` (name, type, enabled, params,
-collection, render tags), before and after runtime edits (repr, root paths, `silhouette` toggle).
+collection, render tags, and the params of the light and shadow tasks), before and after runtime edits (repr, root paths, `silhouette` toggle).
 
 Findings so far:
 
@@ -239,9 +240,17 @@ Findings so far:
 - **Lighting is per frame pass.** `HdxSimpleLightTask` publishes one lighting shader in the task
   context that every render task reads; a step only chooses lit or unlit (`enableLighting`).
   Shadow casters come from each light's shadow collection, not from the steps. So lighting
-  belongs on the pipeline, not in the steps.
+  is a pipeline member: the builder creates one light task and one shadow task before the steps
+  (Storm only). Whether shadows are on stays a runtime setting (`LightingSettingsProvider`).
+- **The sky dome is a pipeline member, not a step.** It fills the background with depth test off
+  and writes far depth, so any position other than first would paint over the draws. Flash
+  derives the same position from its data dependencies (`HdFlSkyBackgroundStage`, after Clear)
+  and switches it with `showSkyBackground`. It shows the scene's active dome light: Storm and Flash
+  both use the first dome light, for the background and for ambient lighting. In Storm the cubemap
+  comes from the lighting shader, so `skydome` alone still creates the light task (not the shadow
+  task). Toggling it adds or removes the task in HVT, while it's value-only in Flash.
 
-Next: `lighting` on the pipeline, resolve tasks added by the builder, then a `defaultTasks` test
+Next: resolve tasks added by the builder, then a `defaultTasks` test
 comparing `CreateDefaultTasks` with a schema pipeline.
 
 ## Workplan
