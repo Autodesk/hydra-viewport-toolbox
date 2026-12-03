@@ -17,6 +17,7 @@
 #include <hvt/engine/taskUtils.h>
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/flashPickTask.h>
+#include <hvt/tasks/ssaoTask.h>
 #include <hvt/tasks/visualizeAovTask.h>
 #include <hvt/tasks/wboitRenderTask.h>
 #include <hvt/tasks/wboitResolveTask.h>
@@ -35,6 +36,9 @@
 
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/getenv.h>
+#include <pxr/base/vt/value.h>
+#include <pxr/imaging/hd/task.h>
+#include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hdSt/tokens.h>
 #include <pxr/imaging/hdx/boundingBoxTask.h>
 #include <pxr/imaging/hdx/colorCorrectionTask.h>
@@ -402,6 +406,113 @@ std::tuple<SdfPathVector, SdfPathVector> CreateMinimalTasks(TaskManagerPtr& task
     }
 
     return { taskIds, renderTaskIds };
+}
+
+std::tuple<SdfPathVector, SdfPathVector> CreateDepthTasks(TaskManagerPtr& taskManager,
+    RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
+    FnGetLayerSettings const& getLayerSettings, TaskCreationOptions const& options)
+{
+    SdfPathVector taskIds, renderTaskIds;
+
+    // The depth a pass renders must be the depth the shaded pass renders, whatever the
+    // geometry is made of.
+    if (IsStormRenderDelegate(taskManager->GetRenderIndex()))
+    {
+        renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
+            getLayerSettings, HdStMaterialTagTokens->defaultMaterialTag, options));
+        renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
+            getLayerSettings, HdStMaterialTagTokens->masked, options));
+        renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
+            getLayerSettings, HdStMaterialTagTokens->additive, options));
+#if defined(DRAW_ORDER)
+        renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
+            getLayerSettings, HdStMaterialTagTokens->draworder, options));
+#endif
+        renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
+            getLayerSettings, HdStMaterialTagTokens->translucent, options));
+        renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
+            getLayerSettings, HdStMaterialTagTokens->volume, options));
+    }
+    else // Not the HdStorm render delegate.
+    {
+        renderTaskIds.push_back(
+            CreateRenderTask(taskManager, renderSettingsProvider, getLayerSettings, TfToken()));
+    }
+
+    if (renderSettingsProvider.lock()->IsAovSupported())
+    {
+        taskIds.push_back(CreateAovInputTask(taskManager, renderSettingsProvider));
+        taskIds.push_back(CreatePresentTask(taskManager, renderSettingsProvider, getLayerSettings));
+    }
+
+    return { taskIds, renderTaskIds };
+}
+
+SdfPath CreateSSAOTask(TaskManagerPtr& taskManager, FnGetLayerSettings const& getLayerSettings,
+    AmbientOcclusionProperties const& ao, TextureObjectPtr const& depthGuide, SdfPath const& atPos,
+    TaskManager::InsertionOrder order)
+{
+    // The commit function reads the stored parameters and replaces the effect and view fields,
+    // so anything else a client stored is kept.
+    auto fnCommit = [getLayerSettings, ao](TaskManager::GetTaskValueFn const& fnGetValue,
+                        TaskManager::SetTaskValueFn const& fnSetValue)
+    {
+        const BasicLayerParams* layerSettings = getLayerSettings();
+        if (!layerSettings)
+        {
+            return;
+        }
+
+        const VtValue value   = fnGetValue(HdTokens->params);
+        SSAOTaskParams params = value.IsHolding<SSAOTaskParams>()
+            ? value.UncheckedGet<SSAOTaskParams>()
+            : SSAOTaskParams();
+
+        params.ao = ao;
+
+        const HdxRenderTaskParams& renderParams = layerSettings->renderParams;
+        params.view.cameraID                    = renderParams.camera;
+        params.view.framing                     = renderParams.framing;
+        params.view.overrideWindowPolicy        = renderParams.overrideWindowPolicy;
+
+        fnSetValue(HdTokens->params, VtValue(params));
+    };
+
+    const SdfPath taskPath = taskManager->AddTask<SSAOTask>(
+        SSAOTask::GetToken(), SSAOTaskParams(), fnCommit, atPos, order);
+
+    // The guide is task state (see SSAOTask::SetDepthGuide), so it is wired into the task, not
+    // into the parameters.
+    if (!taskPath.IsEmpty() && depthGuide)
+    {
+        if (SSAOTask* ssaoTask = dynamic_cast<SSAOTask*>(taskManager->GetTask(taskPath).get()))
+        {
+            ssaoTask->SetDepthGuide(depthGuide);
+        }
+    }
+
+    return taskPath;
+}
+
+size_t SetSSAODepthGuide(TaskManager& taskManager, TextureObjectPtr const& depthGuide)
+{
+    SdfPathVector taskPaths;
+    taskManager.GetTaskPaths(TaskFlagsBits::kAllTaskBits, /*ignoreDisabled=*/false, taskPaths);
+
+    size_t updatedCount = 0;
+    for (SdfPath const& taskPath : taskPaths)
+    {
+        // The guide is task state (see SSAOTask::SetDepthGuide): wiring it never touches the
+        // task parameters, so whatever a commit function stores is preserved as is.
+        HdTaskSharedPtr const task = taskManager.GetTask(taskPath);
+        if (SSAOTask* ssaoTask = dynamic_cast<SSAOTask*>(task.get()))
+        {
+            ssaoTask->SetDepthGuide(depthGuide);
+            ++updatedCount;
+        }
+    }
+
+    return updatedCount;
 }
 
 SdfPath CreateOitResolveTask(

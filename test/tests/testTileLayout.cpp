@@ -1,0 +1,279 @@
+// Copyright 2026 Autodesk, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// glew.h has to be included first, through TestContextCreator.h.
+#include <RenderingFramework/TestContextCreator.h>
+
+#include <RenderingFramework/TestFlags.h>
+
+#include <hvt/engine/taskCreationHelpers.h>
+#include <hvt/engine/taskManager.h>
+#include <hvt/engine/tileIterator.h>
+#include <hvt/engine/tileLayout.h>
+#include <hvt/engine/viewportEngine.h>
+
+#include <hvt/tasks/screenSpaceKernelEffect.h>
+#include <hvt/tasks/textureObject.h>
+
+#include <pxr/base/gf/frustum.h>
+#include <pxr/base/gf/vec2i.h>
+#include <pxr/base/gf/vec3i.h>
+#include <pxr/base/tf/errorMark.h>
+#include <pxr/base/tf/token.h>
+#include <pxr/base/vt/value.h>
+#include <pxr/imaging/hd/renderIndex.h>
+#include <pxr/imaging/hd/task.h>
+#include <pxr/imaging/hgi/hgi.h>
+#include <pxr/imaging/hgi/texture.h>
+#include <pxr/usd/sdf/path.h>
+
+#include <gtest/gtest.h>
+
+#include <limits>
+#include <memory>
+#include <string>
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
+namespace
+{
+
+// A minimal task reporting, through the ScreenSpaceKernelEffect interface, the margin held
+// by its parameters i.e., an int value.
+class FakeEffectTask : public HdTask, public hvt::ScreenSpaceKernelEffect
+{
+public:
+    FakeEffectTask(HdSceneDelegate* /* delegate */, SdfPath const& uid) : HdTask(uid) {}
+
+    void Sync(
+        HdSceneDelegate* /* delegate */, HdTaskContext* /* ctx */, HdDirtyBits* dirtyBits) override
+    {
+        *dirtyBits = HdChangeTracker::Clean;
+    }
+    void Prepare(HdTaskContext* /* ctx */, HdRenderIndex* /* renderIndex */) override {}
+    void Execute(HdTaskContext* /* ctx */) override {}
+
+    int ComputeRequiredMargin(hvt::ScreenSpaceKernelEffect::MarginContext const& /* context */,
+        VtValue const& params) const override
+    {
+        return params.IsHolding<int>() ? params.UncheckedGet<int>() : 0;
+    }
+};
+
+// A minimal task that is not a post-processing effect, so it must be ignored.
+class FakePlainTask : public HdTask
+{
+public:
+    FakePlainTask(HdSceneDelegate* /* delegate */, SdfPath const& uid) : HdTask(uid) {}
+
+    void Sync(
+        HdSceneDelegate* /* delegate */, HdTaskContext* /* ctx */, HdDirtyBits* dirtyBits) override
+    {
+        *dirtyBits = HdChangeTracker::Clean;
+    }
+    void Prepare(HdTaskContext* /* ctx */, HdRenderIndex* /* renderIndex */) override {}
+    void Execute(HdTaskContext* /* ctx */) override {}
+};
+
+// A task manager on a Storm render index, to test ComputeTileLayout.
+struct TaskManagerFixture
+{
+    std::shared_ptr<TestHelpers::TestContext> testContext;
+    hvt::RenderIndexProxyPtr renderIndexProxy;
+    std::unique_ptr<hvt::TaskManager> taskManager;
+
+    TaskManagerFixture()
+    {
+        testContext = TestHelpers::CreateTestContext();
+
+        hvt::RendererDescriptor rendererDesc;
+        rendererDesc.hgiDriver    = &testContext->_backend->hgiDriver();
+        rendererDesc.rendererName = "HdStormRendererPlugin";
+        hvt::ViewportEngine::CreateRenderer(renderIndexProxy, rendererDesc);
+
+        taskManager = std::make_unique<hvt::TaskManager>(
+            SdfPath("/TestTileLayout"), renderIndexProxy->RenderIndex());
+    }
+
+    ~TaskManagerFixture() { taskManager = nullptr; }
+
+    // Adds a fake effect task reporting the given margin.
+    SdfPath AddEffect(std::string const& name, int margin)
+    {
+        return taskManager->AddTask<FakeEffectTask>(TfToken(name), margin, nullptr);
+    }
+};
+
+// A margin context for an image of the given resolution, with an identity view.
+hvt::ScreenSpaceKernelEffect::MarginContext MakeMarginContext(GfVec2i const& imageResolution)
+{
+    hvt::ScreenSpaceKernelEffect::MarginContext context;
+    context.imageResolution = imageResolution;
+    return context;
+}
+
+// Computes the tile layout for the effects of the task manager, then initializes the iterator
+// with it. The iterator must be constructed with the same maximum tile size.
+bool InitializeFromLayout(hvt::TileIterator& iterator, hvt::TaskManager& taskManager,
+    GfVec2i const& tileSizeHint, int maxTileSize,
+    hvt::ScreenSpaceKernelEffect::MarginContext const& context)
+{
+    const hvt::TileLayout layout =
+        hvt::ComputeTileLayout(taskManager, tileSizeHint, maxTileSize, context);
+    return iterator.Initialize(context.imageResolution, layout.margin, layout.tileSize);
+}
+
+} // namespace
+
+// ===========================================================================
+// ComputeTileLayout
+// ===========================================================================
+
+HVT_TEST(TestTileLayout, SumsTheEffectMargins)
+{
+    TaskManagerFixture f;
+    f.taskManager->AddTask<FakePlainTask>(TfToken("plain"), 0, nullptr);
+    f.AddEffect("effect1", 3);
+    f.AddEffect("effect2", 10);
+
+    hvt::TileIterator iterator;
+    const auto context = MakeMarginContext(GfVec2i(100, 100));
+    ASSERT_TRUE(InitializeFromLayout(
+        iterator, *f.taskManager, GfVec2i(64, 64), hvt::TileIterator::kMaxTileSize, context));
+
+    // An effect reads the output of the previous ones, so the margins add up: 3 + 10 = 13,
+    // rounded up to 14. Tasks that are not effects are ignored.
+    EXPECT_EQ(iterator.GetTileMargin(), 14);
+    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(64, 64));
+
+    // 64 - 2 * 14 = 36 valid pixels per tile: ceil(100 / 36) = 3 tiles per axis.
+    EXPECT_EQ(iterator.GetNumberOfRows(), 3u);
+    EXPECT_EQ(iterator.GetNumberOfColumns(), 3u);
+}
+
+HVT_TEST(TestTileLayout, WithoutEffectTasksKeepsAZeroMargin)
+{
+    TaskManagerFixture f;
+
+    hvt::TileIterator iterator;
+    const auto context = MakeMarginContext(GfVec2i(100, 100));
+    ASSERT_TRUE(InitializeFromLayout(
+        iterator, *f.taskManager, GfVec2i(64, 64), hvt::TileIterator::kMaxTileSize, context));
+    EXPECT_EQ(iterator.GetTileMargin(), 0);
+    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(64, 64));
+    EXPECT_EQ(iterator.GetNumberOfTiles(), 4u);
+
+    // A negative effect margin counts as zero instead of rejecting the tiling, or reducing the
+    // margin of the other effects.
+    f.AddEffect("negative", -5);
+    f.AddEffect("positive", 6);
+    ASSERT_TRUE(InitializeFromLayout(
+        iterator, *f.taskManager, GfVec2i(64, 64), hvt::TileIterator::kMaxTileSize, context));
+    EXPECT_EQ(iterator.GetTileMargin(), 6);
+}
+
+HVT_TEST(TestTileLayout, InitializeFailsForInvalidArguments)
+{
+    TaskManagerFixture f;
+    const SdfPath effect = f.AddEffect("effect", 8);
+
+    hvt::TileIterator iterator;
+    const auto context = MakeMarginContext(GfVec2i(100, 100));
+
+    TfErrorMark mark;
+
+    // A non-positive hint grows to four times the effect margin, so it only stays invalid when
+    // no effect asks for a margin.
+    ASSERT_TRUE(InitializeFromLayout(
+        iterator, *f.taskManager, GfVec2i(0, 64), hvt::TileIterator::kMaxTileSize, context));
+    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(32, 64));
+
+    // A disabled effect is ignored, so the non-positive hint stays invalid.
+    f.taskManager->EnableTask(effect, false);
+    EXPECT_FALSE(InitializeFromLayout(
+        iterator, *f.taskManager, GfVec2i(0, 64), hvt::TileIterator::kMaxTileSize, context));
+    EXPECT_FALSE(mark.IsClean());
+    mark.Clear();
+
+    EXPECT_EQ(iterator.GetNumberOfTiles(), 0u);
+    EXPECT_TRUE(iterator.IsDone());
+}
+
+HVT_TEST(TestTileLayout, SeesTheDepthGuideWiredIntoTheSSAOTask)
+{
+    TaskManagerFixture f;
+    Hgi* hgi = f.testContext->_backend->hgi();
+
+    // A small depth guide; the tile layout does not depend on its content or size.
+    HgiTextureDesc guideDesc;
+    guideDesc.debugName  = "Test Depth Guide";
+    guideDesc.dimensions = GfVec3i(4, 4, 1);
+    guideDesc.format     = HgiFormatFloat32;
+    guideDesc.usage      = HgiTextureUsageBitsShaderRead | HgiTextureUsageBitsColorTarget;
+    HgiTextureHandle const guideTexture = hgi->CreateTexture(guideDesc);
+    ASSERT_TRUE(guideTexture);
+    // The guide owns the texture, and destroys it with the last task holding it.
+    auto const guide =
+        std::make_shared<hvt::TextureObject>(hgi, guideTexture, GfVec2i(1000, 1000), /*scale=*/4);
+
+    // An SSAO effect whose reach, at the near plane of a 90 degree frustum, exceeds the margin
+    // cap: 2.001 units * 500 pixels per unit = 1001 pixels, plus 8 pixels of blur. The task is
+    // created through the helper, whose optional guide argument wires the guide into the task.
+    hvt::AmbientOcclusionProperties ao;
+    ao.isEnabled        = true;
+    ao.sampleRadius     = 2.001f;
+    ao.isDenoiseEnabled = true;
+
+    static hvt::BasicLayerParams layerSettings;
+    hvt::CreateSSAOTask(
+        f.taskManager, []() -> hvt::BasicLayerParams const* { return &layerSettings; }, ao, guide);
+
+    GfFrustum frustum;
+    frustum.SetPerspective(90.0, 1.0, 1.0, 100.0);
+    hvt::ScreenSpaceKernelEffect::MarginContext context;
+    context.imageResolution  = GfVec2i(1000, 1000);
+    context.projectionMatrix = frustum.ComputeProjectionMatrix();
+    context.viewMatrix       = frustum.ComputeViewMatrix();
+
+    hvt::TileIterator iterator(512);
+
+    // Without the guide, the margin covers the SSAO reach, capped at (512 / 4) & ~1 = 128
+    // pixels, and the tile size grows to 4 * 128 = 512. The uncapped requirement is reported
+    // too, so a client sees a seam-prone capped margin per render.
+    hvt::SetSSAODepthGuide(*f.taskManager, nullptr);
+    const hvt::TileLayout capped =
+        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(256, 256), 512, context);
+    EXPECT_EQ(capped.requiredMargin, 1009);
+    EXPECT_EQ(capped.margin, 128);
+    EXPECT_EQ(capped.tileSize, GfVec2i(512, 512));
+    ASSERT_TRUE(iterator.Initialize(context.imageResolution, capped.margin, capped.tileSize));
+    EXPECT_EQ(iterator.GetTileMargin(), 128);
+    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(512, 512));
+
+    // With the guide wired into the task, the margin only covers the blur reach.
+    hvt::SetSSAODepthGuide(*f.taskManager, guide);
+    ASSERT_TRUE(
+        InitializeFromLayout(iterator, *f.taskManager, GfVec2i(256, 256), 512, context));
+    EXPECT_EQ(iterator.GetTileMargin(), 8);
+    EXPECT_EQ(iterator.GetTileSize(), GfVec2i(256, 256));
+
+    // The sum of the margins saturates instead of overflowing into a negative, or small,
+    // margin: the blur reach plus the largest int still caps at 128.
+    f.AddEffect("huge", std::numeric_limits<int>::max());
+    const hvt::TileLayout saturated =
+        hvt::ComputeTileLayout(*f.taskManager, GfVec2i(256, 256), 512, context);
+    EXPECT_EQ(saturated.margin, 128);
+
+    f.taskManager = nullptr;
+}

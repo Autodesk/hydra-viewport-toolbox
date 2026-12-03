@@ -17,6 +17,7 @@
 
 #include <hvt/tasks/ambientOcclusion.h>
 #include <hvt/tasks/screenSpaceKernelEffect.h>
+#include <hvt/tasks/textureObject.h>
 
 // clang-format off
 #if __clang__
@@ -42,7 +43,9 @@
 #include <pxr/imaging/hd/camera.h>
 #include <pxr/imaging/hdx/fullscreenShader.h>
 #include <pxr/imaging/hdx/task.h>
+#include <pxr/imaging/hgi/texture.h>
 
+// clang-format off
 #if __clang__
 #pragma clang diagnostic pop
 #elif defined(_MSC_VER)
@@ -50,6 +53,7 @@
 #elif defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif
+// clang-format on
 
 #include <optional>
 
@@ -152,6 +156,19 @@ public:
     int ComputeRequiredMargin(ScreenSpaceKernelEffect::MarginContext const& context,
         PXR_NS::VtValue const& params) const override;
 
+    /// Wires the full-image depth guide the task consumes for a tiled render: the depth of the
+    /// samples that fall outside the render buffer but inside the full image (see TextureObject
+    /// and DepthGuideBuilder). The task holds the guide, so its texture lives as long as the
+    /// task does. The guide is wired at run time and must not outlive the render that wired it,
+    /// so it is cleared on that render's every exit path — a lifetime a task parameter cannot
+    /// express, since a commit function only writes what it captured. It is task state instead;
+    /// the commit function stays the single writer of the parameters.
+    /// \param depthGuide The guide to consume, or null to remove it.
+    void SetDepthGuide(TextureObjectPtr const& depthGuide) { _depthGuide = depthGuide; }
+
+    /// Returns the depth guide wired into the task, or null.
+    TextureObjectPtr const& GetDepthGuide() const { return _depthGuide; }
+
 protected:
     /// Sync the render pass resources
     void _Sync(PXR_NS::HdSceneDelegate* delegate, PXR_NS::HdTaskContext* ctx,
@@ -171,24 +188,27 @@ private:
         PXR_NS::GfVec4f projInfo;        // 16 bytes
         PXR_NS::GfVec2i screenSize;      // 8 bytes
         PXR_NS::GfVec2i pixelOffset;     // 8 bytes: full-image pixel at the buffer origin
+        PXR_NS::GfVec2i imageSize;       // 8 bytes: full image size (screen-relative radius, guide)
         float amount             = 1.0f; // 4 bytes
         float sampleRadius       = 1.0f; // 4 bytes
         int isScreenSampleRadius = -1;   // 4 bytes: int storage used for bool uniform
-        int imageWidth           = 0;    // 4 bytes: full image width, for a screen-relative radius
         int sampleCount          = 1;    // 4 bytes
         int spiralTurnCount      = 1;    // 4 bytes
         int isBlurEnabled        = -1;   // 4 bytes: int storage used for bool uniform
         int isOrthographic       = -1;   // 4 bytes: int storage used for bool uniform
+        int hasGuide             = -1;   // 4 bytes: int storage used for bool uniform
+        int guideScale           = 1;    // 4 bytes: downsampling scale of the depth guide
 
         bool operator!=(RawUniforms const& other) const
         {
             return clipInfo != other.clipInfo || projInfo != other.projInfo ||
                 screenSize != other.screenSize || pixelOffset != other.pixelOffset ||
-                amount != other.amount || sampleRadius != other.sampleRadius ||
+                imageSize != other.imageSize || amount != other.amount ||
+                sampleRadius != other.sampleRadius ||
                 isScreenSampleRadius != other.isScreenSampleRadius ||
-                imageWidth != other.imageWidth || sampleCount != other.sampleCount ||
-                spiralTurnCount != other.spiralTurnCount || isBlurEnabled != other.isBlurEnabled ||
-                isOrthographic != other.isOrthographic;
+                sampleCount != other.sampleCount || spiralTurnCount != other.spiralTurnCount ||
+                isBlurEnabled != other.isBlurEnabled || isOrthographic != other.isOrthographic ||
+                hasGuide != other.hasGuide || guideScale != other.guideScale;
         }
     };
 
@@ -219,6 +239,9 @@ private:
     };
 
     SSAOTaskParams _params;
+    // The depth guide wired for a tiled render (see SetDepthGuide): task state, not a
+    // parameter, so a render can swap and clear it without touching the parameters.
+    TextureObjectPtr _depthGuide;
     const PXR_NS::HdCamera* _pCamera = nullptr;
     RawUniforms _rawUniforms;
     BlurUniforms _blurUniforms;
@@ -228,6 +251,9 @@ private:
     std::unique_ptr<PXR_NS::HdxFullscreenShader> _pBlurShader;
     std::unique_ptr<PXR_NS::HdxFullscreenShader> _pCompositeShader;
     PXR_NS::HgiTextureHandle _aoTexture1, _aoTexture2;
+    // A 1x1 texture bound in place of the depth guide when none is supplied, so a single raw
+    // shader serves both cases.
+    PXR_NS::HgiTextureHandle _dummyGuideTexture;
     PXR_NS::GfVec2i _dimensions;
 
     void InitTextures(PXR_NS::GfVec2i const& dimensions);

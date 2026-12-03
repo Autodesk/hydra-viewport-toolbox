@@ -59,6 +59,7 @@ add_executable(${_TARGET}
     howTos/howTo21_UseOutlineManager.cpp
     howTos/howTo22_UseOutlineInstanceTargets.cpp
     howTos/howTo23_UseTileIterator.cpp
+    howTos/howTo24_UseTiledRenderManager.cpp
     tests/composeTaskHelpers.cpp
     tests/composeTaskHelpers.h
     tests/testComposeTask.cpp
@@ -76,8 +77,12 @@ add_executable(${_TARGET}
     tests/testTaskManager.cpp
     tests/testThreeFramePasses.cpp
     tests/testTileIterator.cpp
+    tests/testTileFramingUtils.cpp
+    tests/testTileLayout.cpp
+    tests/testTiledRenderManager.cpp
     tests/testVisualizeAOV.cpp
     tests/testDataSource.cpp
+    tests/testDepthGuideBuilder.cpp
     tests/testPathUtils.cpp
     tests/testWboitTask.cpp
     tests/testPageableBuffer.cpp

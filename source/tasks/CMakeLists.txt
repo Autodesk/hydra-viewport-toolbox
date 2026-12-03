@@ -34,6 +34,8 @@ set(_SOURCE_FILES
     "resources.cpp"
     "screenSpaceKernelEffect.cpp"
     "ssaoTask.cpp"
+    "textureObject.cpp"
+    "tileFramingUtils.cpp"
     "wboitRenderTask.cpp"
     "wboitResolveTask.cpp"
 )
@@ -55,6 +57,8 @@ set(_HEADER_FILES
     "${_TASKS_INCLUDE_DIR}/pickViewParams.h"
     "${_TASKS_INCLUDE_DIR}/resources.h"
     "${_TASKS_INCLUDE_DIR}/ssaoTask.h"
+    "${_TASKS_INCLUDE_DIR}/textureObject.h"
+    "${_TASKS_INCLUDE_DIR}/tileFramingUtils.h"
     "${_TASKS_INCLUDE_DIR}/wboitRenderTask.h"
     "${_TASKS_INCLUDE_DIR}/wboitResolveTask.h"
 )

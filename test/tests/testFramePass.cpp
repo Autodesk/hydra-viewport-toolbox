@@ -21,9 +21,11 @@
 // Include the appropriate test context declaration.
 #include <RenderingFramework/TestContextCreator.h>
 #include <RenderingFramework/TestFlags.h>
+#include <RenderingFramework/TiledTestSupport.h>
 
 #include <hvt/engine/framePass.h>
 #include <hvt/engine/taskManager.h>
+#include <hvt/engine/viewportEngine.h>
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/blurTask.h>
 #include <hvt/tasks/pickViewParams.h>
@@ -46,6 +48,7 @@
 #include <pxr/imaging/hdx/colorizeSelectionTask.h>
 #include <pxr/imaging/hdx/oitResolveTask.h>
 #include <pxr/imaging/hdx/pickTask.h>
+#include <pxr/imaging/hdx/presentTask.h>
 #include <pxr/imaging/hdx/renderTask.h>
 #include <pxr/imaging/hdx/shadowTask.h>
 #include <pxr/imaging/hdx/simpleLightTask.h>
@@ -857,4 +860,78 @@ TEST(TestViewportToolbox, testLightReconciliation)
     ASSERT_NE(lightSprim, nullptr);
     const GlfSimpleLight updated = lightSprim->Get(HdLightTokens->params).Get<GlfSimpleLight>();
     ASSERT_EQ(updated.GetAmbient(), updatedAmbient);
+}
+
+HVT_TEST(TestViewportToolbox, depthOnlyPreset)
+{
+    TiledTestSupport::SceneFixture f;
+    f.OpenScene();
+    ASSERT_TRUE(f.IsOpen());
+
+    EXPECT_EQ(f.PrepassFramePass()->GetPresetTaskLists(), hvt::FramePass::PresetTaskLists::DepthOnly);
+    EXPECT_EQ(f.sceneFramePass->GetPresetTaskLists(), hvt::FramePass::PresetTaskLists::Default);
+
+    // Only render tasks, the AOV input task and the present task: no lighting, shadow,
+    // selection, color correction or effect task.
+    hvt::TaskManagerPtr const& prepassTaskManager = f.PrepassFramePass()->GetTaskManager();
+    SdfPathVector taskPaths;
+    prepassTaskManager->GetTaskPaths(
+        hvt::TaskFlagsBits::kAllTaskBits, /*ignoreDisabled=*/false, taskPaths);
+    ASSERT_FALSE(taskPaths.empty());
+
+    size_t renderTaskCount = 0;
+    for (SdfPath const& taskPath : taskPaths)
+    {
+        HdTaskSharedPtr const task = prepassTaskManager->GetTask(taskPath);
+        const bool isRenderTask    = dynamic_cast<HdxRenderTask const*>(task.get()) != nullptr;
+        renderTaskCount += isRenderTask ? 1 : 0;
+        EXPECT_TRUE(isRenderTask || dynamic_cast<hvt::AovInputTask const*>(task.get()) ||
+            dynamic_cast<HdxPresentTask const*>(task.get()))
+            << "Unexpected task " << taskPath << " in the depth-only pass.";
+    }
+    EXPECT_GT(renderTaskCount, 0u);
+
+    // Both passes are given the default lights of the test stage, and render the same view.
+    const GfMatrix4d viewMatrix = f.ViewMatrix();
+    const CameraUtilFraming framing(
+        GfRange2f(GfVec2f(0.f, 0.f), GfVec2f(TiledTestSupport::kTileSize)),
+        GfRect2i(GfVec2i(0, 0), TiledTestSupport::kTileSize, TiledTestSupport::kTileSize));
+    f.PrepassFramePass()->params().renderOutputs = { HdAovTokens->depth };
+    auto renderPass = [&](hvt::FramePassPtr const& pass)
+    {
+        TiledTestSupport::SetRenderParams(pass, *f.testContext, f.stage, viewMatrix,
+            GfVec2i(TiledTestSupport::kTileSize), framing);
+        pass->Render();
+    };
+    f.testContext->run(
+        [&]()
+        {
+            renderPass(f.sceneFramePass);
+            renderPass(f.PrepassFramePass());
+            return false; // Both passes are rendered, no more frame is needed.
+        },
+        f.PrepassFramePass().get());
+
+    // The depth-only pass publishes its depth texture without a color AOV.
+    EXPECT_TRUE(f.PrepassFramePass()->GetRenderTexture(HdAovTokens->depth));
+    EXPECT_EQ(f.PrepassFramePass()->GetRenderBuffer(HdAovTokens->color), nullptr);
+
+    // The lights of a pass are authored under its identifier in the shared render index, where
+    // the lighting task of every pass would sync them.
+    HdRenderIndex* renderIndex = f.renderIndex->RenderIndex();
+    auto countLights           = [renderIndex](SdfPath const& root)
+    {
+        size_t count = 0;
+        for (TfToken const& type :
+            { HdPrimTypeTokens->simpleLight, HdPrimTypeTokens->distantLight })
+        {
+            if (renderIndex->IsSprimTypeSupported(type))
+            {
+                count += renderIndex->GetSprimSubtree(type, root).size();
+            }
+        }
+        return count;
+    };
+    EXPECT_GT(countLights(SdfPath("/sceneFramePass")), 0u); // The count does see lights.
+    EXPECT_EQ(countLights(SdfPath("/depthPrepassFramePass")), 0u);
 }

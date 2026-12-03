@@ -39,6 +39,17 @@
 #pragma GCC diagnostic pop
 #endif
 
+#include <pxr/pxr.h>
+#include <pxr/base/gf/rect2i.h>
+#include <pxr/base/gf/vec2f.h>
+#include <pxr/base/tf/diagnostic.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
 namespace RenderingUtils
 {
 
@@ -175,6 +186,98 @@ bool compareImages(const std::string& filePath1, const std::string& filePath2, u
         throw std::runtime_error(str.str());
     }
 
+    return true;
+}
+
+bool compositeTile(std::vector<uint8_t>& image, pxr::GfVec2i const& imageSize,
+    hvt::TileContext const& tile, uint8_t const* tilePixels, bool isTopDownRowOrder)
+{
+    if (imageSize[0] <= 0 || imageSize[1] <= 0)
+    {
+        TF_CODING_ERROR("compositeTile: the image size (%d, %d) must be positive.",
+            imageSize[0], imageSize[1]);
+        return false;
+    }
+    if (image.size() != static_cast<size_t>(imageSize[0]) * imageSize[1] * 4)
+    {
+        TF_CODING_ERROR("compositeTile: the image buffer must hold imageSize[0] * "
+                        "imageSize[1] * 4 bytes.");
+        return false;
+    }
+    if (!tilePixels)
+    {
+        TF_CODING_ERROR("compositeTile: no tile pixels to composite.");
+        return false;
+    }
+
+    const pxr::GfRect2i dataWindow = tile.framing.dataWindow;
+    const int tileW                = dataWindow.GetWidth();
+    const int tileH                = dataWindow.GetHeight();
+    if (tileW <= 0 || tileH <= 0)
+    {
+        TF_CODING_ERROR("compositeTile: the tile framing data window is empty.");
+        return false;
+    }
+
+    const int validW = tile.maxCoordinate[0] - tile.minCoordinate[0];
+    const int validH = tile.maxCoordinate[1] - tile.minCoordinate[1];
+    if (validW <= 0 || validH <= 0)
+    {
+        return true; // An empty tile contributes nothing.
+    }
+
+    // The margin the framing implies: the display window minimum is (margin - tile min).
+    const int marginX = static_cast<int>(std::lround(tile.framing.displayWindow.GetMin()[0])) +
+        tile.minCoordinate[0];
+    const int marginY = static_cast<int>(std::lround(tile.framing.displayWindow.GetMin()[1])) +
+        tile.minCoordinate[1];
+    const int margin = std::min(marginX, marginY);
+    if (margin < 0)
+    {
+        TF_CODING_ERROR("compositeTile: the tile framing implies a negative margin.");
+        return false;
+    }
+
+    // A tile from an iterator built for another image size or margin would read or write out
+    // of bounds, so validate.
+    if (tile.minCoordinate[0] < 0 || tile.minCoordinate[1] < 0 ||
+        tile.maxCoordinate[0] > imageSize[0] || tile.maxCoordinate[1] > imageSize[1])
+    {
+        TF_CODING_ERROR("compositeTile: the tile [%d, %d) x [%d, %d) lies outside the image "
+                        "(%d, %d).",
+            tile.minCoordinate[0], tile.maxCoordinate[0], tile.minCoordinate[1],
+            tile.maxCoordinate[1], imageSize[0], imageSize[1]);
+        return false;
+    }
+    const pxr::GfVec2f displaySize = tile.framing.displayWindow.GetSize();
+    if (std::lround(displaySize[0]) != imageSize[0] ||
+        std::lround(displaySize[1]) != imageSize[1])
+    {
+        TF_CODING_ERROR("compositeTile: the tile framing display window is not the image "
+                        "(%d, %d).",
+            imageSize[0], imageSize[1]);
+        return false;
+    }
+    if (margin + validW > tileW || margin + validH > tileH)
+    {
+        TF_CODING_ERROR("compositeTile: the tile's valid region does not fit in its buffer.");
+        return false;
+    }
+
+    // The valid region of the tile, in the row order of tilePixels: the image is top-down, so
+    // on a backend whose textures store the bottom row first the source rows are mirrored,
+    // not just offset.
+    for (int row = 0; row < validH; ++row)
+    {
+        const int srcRow  = isTopDownRowOrder ? margin + row : tileH - 1 - margin - row;
+        const uint8_t* src = tilePixels + (static_cast<size_t>(srcRow) * tileW + margin) * 4;
+
+        // One row of the packed, top-down image.
+        const int x = tile.minCoordinate[0];
+        const int y = tile.minCoordinate[1] + row;
+        uint8_t* dst = image.data() + (static_cast<size_t>(y) * imageSize[0] + x) * 4;
+        std::memcpy(dst, src, static_cast<size_t>(validW) * 4);
+    }
     return true;
 }
 

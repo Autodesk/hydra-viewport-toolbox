@@ -13,6 +13,8 @@
 // limitations under the License.
 
 #include <hvt/tasks/ambientOcclusion.h>
+#include <RenderingFramework/FakeTexture.h>
+
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/blurTask.h>
 #include <hvt/tasks/composeTask.h>
@@ -22,9 +24,12 @@
 #include <hvt/tasks/screenSpaceKernelEffect.h>
 #include <hvt/tasks/resources.h>
 #include <hvt/tasks/ssaoTask.h>
+#include <hvt/tasks/textureObject.h>
+// clang-format off
 #if !defined(ADSK_OPENUSD_PENDING)
 #include <hvt/tasks/visualizeAovTask.h>
 #endif
+// clang-format on
 
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/range3d.h>
@@ -32,6 +37,7 @@
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/tf/errorMark.h>
 #include <pxr/base/vt/value.h>
+#include <pxr/imaging/hgi/texture.h>
 #include <pxr/pxr.h>
 
 #include <pxr/base/gf/frustum.h>
@@ -46,7 +52,9 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <memory>
 
+using TestSupport::FakeTexture;
 PXR_NAMESPACE_USING_DIRECTIVE
 
 // ===========================================================================
@@ -375,6 +383,30 @@ TEST(TestTask, SSAOTaskParams_Inequality_DifferentView)
     EXPECT_NE(a, b);
 }
 
+namespace
+{
+
+// A texture object that does not own its (fake) texture: there is no Hgi to destroy it.
+hvt::TextureObjectPtr MakeFakeTextureObject(FakeTexture& texture, int scale = 4)
+{
+    return std::make_shared<hvt::TextureObject>(
+        nullptr, HgiTextureHandle(&texture, 1), GfVec2i(4, 4), scale);
+}
+
+} // anonymous namespace
+
+TEST(TestTask, TextureObject_KeepsItsScaleAndImageSize)
+{
+    FakeTexture texture;
+    const hvt::TextureObjectPtr guide = MakeFakeTextureObject(texture, 2);
+    EXPECT_EQ(guide->GetScale(), 2);
+    EXPECT_EQ(guide->GetImageSize(), GfVec2i(4, 4));
+    EXPECT_TRUE(guide->GetTexture());
+
+    // A non-positive scale is the full resolution.
+    EXPECT_EQ(MakeFakeTextureObject(texture, 0)->GetScale(), 1);
+}
+
 TEST(TestTask, ViewProperties_Equality_SameValues)
 {
     hvt::ViewProperties a;
@@ -581,7 +613,7 @@ TEST(TestTask, SSAOTask_ComputeRequiredMargin_PerspectiveWorldExtent)
     EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, false))), 167);
 }
 
-TEST(TestTask, SSAOTask_ComputeRequiredMargin_Orthographic)
+TEST(TestTask, SSAOTask_ComputeRequiredMargin_OrthographicIgnoresDepth)
 {
     hvt::SSAOTask task(nullptr, SdfPath("/testSSAOTask"));
     hvt::ScreenSpaceKernelEffect::MarginContext context =
@@ -592,9 +624,11 @@ TEST(TestTask, SSAOTask_ComputeRequiredMargin_Orthographic)
     EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, false))), 101);
     EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, true))), 109);
 
-    // The reach does not depend on the depth, so the scene bounds do not change it.
-    context.worldExtent = GfRange3d(GfVec3d(-1.0, -1.0, -50.0), GfVec3d(1.0, 1.0, -40.0));
-    EXPECT_EQ(task.ComputeRequiredMargin(context, VtValue(MakeSSAOParams(2.001f, false))), 101);
+    // The scene bounds do not change it either.
+    hvt::ScreenSpaceKernelEffect::MarginContext boundedContext = context;
+    boundedContext.worldExtent = GfRange3d(GfVec3d(-1.0, -1.0, -50.0), GfVec3d(1.0, 1.0, -40.0));
+    EXPECT_EQ(
+        task.ComputeRequiredMargin(boundedContext, VtValue(MakeSSAOParams(2.001f, false))), 101);
 }
 
 TEST(TestTask, SSAOTask_ComputeRequiredMargin_ScreenSampleRadius)
@@ -631,7 +665,7 @@ TEST(TestTask, SSAOTask_ComputeRequiredMargin_SaturatesHugeReaches)
         task.ComputeRequiredMargin(context, VtValue(params)), std::numeric_limits<int>::max());
 }
 
-TEST(TestTask, BlurTask_ComputeRequiredMargin_MatchesBlurAmount)
+TEST(TestTask, BlurTask_GetMargin_MatchesBlurAmount)
 {
     hvt::BlurTask task(nullptr, SdfPath("/testBlurTask"));
     const auto context = MakeMarginContext(MakePerspectiveFrustum());
