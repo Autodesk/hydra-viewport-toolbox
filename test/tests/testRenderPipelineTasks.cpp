@@ -155,6 +155,8 @@ void _CreateBaselineTasks(hvt::FramePass& framePass)
     const auto renderSettings        = framePass.GetRenderBufferAccessor();
     const hvt::FnGetLayerSettings getLayerSettings = [&framePass]() { return &framePass.params(); };
 
+    hvt::CreateLightingTask(taskManager, framePass.GetLightingAccessor(), getLayerSettings);
+    hvt::CreateShadowTask(taskManager, getLayerSettings);
     hvt::CreateSkyDomeTask(taskManager, renderSettings, getLayerSettings);
 
     _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
@@ -273,6 +275,8 @@ HdContainerDataSourceHandle _RevitPipeline()
 
     return HdRenderPipelineSchema::Builder()
         .SetRole(HdRenderPipelineSchema::BuildRoleDataSource(HdRenderPipelineSchemaTokens->main))
+        .SetLighting(HdRetainedTypedSampledDataSource<bool>::New(true))
+        .SetSkydome(HdRetainedTypedSampledDataSource<bool>::New(true))
         .SetSteps(HdRetainedSmallVectorDataSource::New(steps.size(), steps.data()))
         .Build();
 }
@@ -283,11 +287,8 @@ void _CreateSchemaTasks(hvt::FramePass& framePass, HdContainerDataSourceHandle c
     const auto renderSettings        = framePass.GetRenderBufferAccessor();
     const hvt::FnGetLayerSettings getLayerSettings = [&framePass]() { return &framePass.params(); };
 
-    // Not in the schema yet (case 2).
-    hvt::CreateSkyDomeTask(taskManager, renderSettings, getLayerSettings);
-
-    hvt::CreateRenderPipelineTasks(taskManager, renderSettings, getLayerSettings,
-        HdRenderPipelineSchema(pipeline), hvt::TaskCreationOptions { true });
+    hvt::CreateRenderPipelineTasks(taskManager, renderSettings, framePass.GetLightingAccessor(),
+        getLayerSettings, HdRenderPipelineSchema(pipeline), hvt::TaskCreationOptions { true });
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -301,6 +302,7 @@ struct TaskState
     bool enabled { false };
     bool hasParams { false };
     HdxRenderTaskParams params;
+    VtValue otherParams; // The params of the tasks that aren't render tasks, e.g. lighting.
     HdRprimCollection collection;
     TfTokenVector renderTags;
 };
@@ -335,6 +337,10 @@ std::vector<TaskState> _GetTaskStates(hvt::TaskManager& taskManager)
         {
             state.hasParams = true;
             state.params    = params.UncheckedGet<HdxRenderTaskParams>();
+        }
+        else
+        {
+            state.otherParams = params;
         }
         const VtValue collection = taskManager.GetTaskValue(path, HdTokens->collection);
         if (collection.IsHolding<HdRprimCollection>())
@@ -440,6 +446,8 @@ void _ExpectSame(std::vector<TaskState> const& baseline, std::vector<TaskState> 
         EXPECT_EQ(baseline[i].enabled, schema[i].enabled);
         EXPECT_EQ(baseline[i].hasParams, schema[i].hasParams);
         EXPECT_TRUE(baseline[i].params == schema[i].params);
+        EXPECT_EQ(baseline[i].otherParams.GetTypeName(), schema[i].otherParams.GetTypeName());
+        EXPECT_TRUE(baseline[i].otherParams == schema[i].otherParams);
         EXPECT_TRUE(baseline[i].collection == schema[i].collection)
             << baseline[i].collection << "\nvs\n"
             << schema[i].collection;
@@ -508,4 +516,40 @@ HVT_TEST(TestRenderPipelineTasks, revitDrawTasks)
         _Print("From the renderPipeline schema, after the runtime changes:", schema);
         _ExpectSame(baseline, schema);
     }
+}
+
+// A sky dome without lighting still needs the lighting task, which provides the dome light cubemap,
+// but not the shadow task.
+HVT_TEST(TestRenderPipelineTasks, skydomeWithoutLighting)
+{
+    auto testContext = TestHelpers::CreateTestContext();
+
+    hvt::RenderIndexProxyPtr renderIndexProxy;
+    hvt::RendererDescriptor rendererDesc;
+    rendererDesc.hgiDriver    = &testContext->_backend->hgiDriver();
+    rendererDesc.rendererName = "HdStormRendererPlugin";
+    hvt::ViewportEngine::CreateRenderer(renderIndexProxy, rendererDesc);
+
+    const SdfPath uid("/schema");
+    hvt::FramePassDescriptor desc { renderIndexProxy->RenderIndex(), uid, {}, {} };
+    auto framePass = std::make_unique<hvt::FramePass>(uid.GetText());
+    framePass->Initialize(desc);
+
+    const std::vector<HdDataSourceBaseHandle> steps { _DefaultDrawStep(
+        HdStMaterialTagTokens->defaultMaterialTag) };
+    const HdContainerDataSourceHandle pipeline =
+        HdRenderPipelineSchema::Builder()
+            .SetSkydome(HdRetainedTypedSampledDataSource<bool>::New(true))
+            .SetSteps(HdRetainedSmallVectorDataSource::New(steps.size(), steps.data()))
+            .Build();
+    _CreateSchemaTasks(*framePass, pipeline);
+
+    std::vector<std::string> names;
+    for (TaskState const& state : _GetTaskStates(*framePass->GetTaskManager()))
+    {
+        names.push_back(state.name);
+    }
+    EXPECT_EQ(names,
+        (std::vector<std::string> {
+            "simpleLightTask", "skydomeTask", "renderTask_defaultMaterialTag" }));
 }

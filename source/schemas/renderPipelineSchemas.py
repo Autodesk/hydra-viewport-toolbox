@@ -77,6 +77,17 @@
                            the frame pass sets its collection.''')),
             ('aovs', T_TOKENARRAY,
              dict(DOC = 'AOVs the pass must produce.')),
+            ('lighting', T_BOOL,
+             dict(DOC = '''Whether the pass computes lighting, once for all its
+                           steps: the lights and, when enabled at runtime, their
+                           shadows. Only lit steps use it (see the
+                           enableLighting member of draw steps). Unset: false.''')),
+            ('skydome', T_BOOL,
+             dict(DOC = '''Whether the background shows the active dome light
+                           (the first one if the scene has several), as seen
+                           from the camera, before the steps. The dome light
+                           lights the scene either way (see lighting). Unset:
+                           false.''')),
             ('steps', 'HdRenderPipelineStepVectorSchema',
              dict(DOC = '''The steps, in execution order. Adding, removing or
                            reordering steps changes the pipeline topology.''')),

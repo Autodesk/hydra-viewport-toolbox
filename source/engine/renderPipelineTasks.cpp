@@ -159,10 +159,38 @@ SdfPath _CreateDrawTask(TaskManagerPtr& taskManager,
 
 SdfPathVector CreateRenderPipelineTasks(TaskManagerPtr& taskManager,
     RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
+    LightingSettingsProviderWeakPtr const& lightingSettingsProvider,
     FnGetLayerSettings const& getLayerSettings, HdRenderPipelineSchema const& pipeline,
     TaskCreationOptions const& options)
 {
     SdfPathVector taskPaths;
+
+    // The lighting and the sky dome come once for the whole pass, before the steps. Only Storm uses
+    // these tasks.
+    if (IsStormRenderDelegate(taskManager->GetRenderIndex()))
+    {
+        const bool lighting = _GetValue<bool>(pipeline.GetLighting()).value_or(false);
+        const bool skydome  = _GetValue<bool>(pipeline.GetSkydome()).value_or(false);
+
+        // Every render task reads the same lighting shader from the task context. The sky dome
+        // needs it too, for the dome light cubemap, but not the shadows.
+        if (lighting || skydome)
+        {
+            taskPaths.push_back(
+                CreateLightingTask(taskManager, lightingSettingsProvider, getLayerSettings));
+        }
+        if (lighting)
+        {
+            taskPaths.push_back(CreateShadowTask(taskManager, getLayerSettings));
+        }
+
+        // The sky dome fills the background without depth test, so it must come before the draws.
+        if (skydome)
+        {
+            taskPaths.push_back(
+                CreateSkyDomeTask(taskManager, renderSettingsProvider, getLayerSettings));
+        }
+    }
 
     HdRenderPipelineStepVectorSchema const steps = pipeline.GetSteps();
     for (size_t i = 0; i < steps.GetNumElements(); ++i)
