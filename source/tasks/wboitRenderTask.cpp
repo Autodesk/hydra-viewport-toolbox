@@ -184,6 +184,10 @@ void WbOitRenderTask::Prepare(HdTaskContext* ctx, HdRenderIndex* renderIndex)
 
     extendedState->SetRenderPassShader(_renderPassShader);
 
+#if HD_API_VERSION < 111
+    _aovBindings = renderPassState->GetAovBindings();
+#endif
+
     if (!TF_VERIFY(
             _InitTextures(ctx, renderPassState), "WBOIT: Failed to initialize the extra buffers"))
     {
@@ -208,6 +212,15 @@ void WbOitRenderTask::Execute(HdTaskContext* ctx)
     }
 
     HdxRenderTask::Execute(ctx);
+
+#if HD_API_VERSION < 111
+    // The render pass state is the one in the task context: restore the frame's AOV bindings for
+    // WbOitResolveTask. From 111, the task draws with its own copy of that state.
+    if (HdRenderPassStateSharedPtr renderPassState = _GetRenderPassState(ctx))
+    {
+        renderPassState->SetAovBindings(_aovBindings);
+    }
+#endif
 }
 
 bool WbOitRenderTask::_InitTextures(

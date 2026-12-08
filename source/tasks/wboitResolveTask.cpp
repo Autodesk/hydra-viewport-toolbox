@@ -26,6 +26,10 @@
 #endif
 // clang-format on
 
+#include <pxr/imaging/hd/aov.h>
+#include <pxr/imaging/hd/renderBuffer.h>
+#include <pxr/imaging/hd/renderIndex.h>
+#include <pxr/imaging/hd/renderPassState.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hdx/tokens.h>
 
@@ -37,6 +41,7 @@
 #endif
 // clang-format on
 
+#include <algorithm>
 #include <iostream>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -73,6 +78,47 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens, ((shader, "WBOIT_Resolve::Fragment")));
 #endif
 // clang-format on
 
+// Returns the single-sampled color texture of the render pass state in the task context, i.e.,
+// the color AOV the transparent geometry is composited into.
+HgiTextureHandle _GetColorTexture(HdTaskContext* ctx, HdRenderIndex* renderIndex)
+{
+    const auto it = ctx->find(HdxTokens->renderPassState);
+    if (it == ctx->end() || !it->second.IsHolding<HdRenderPassStateSharedPtr>())
+    {
+        return {};
+    }
+    const HdRenderPassStateSharedPtr renderPassState =
+        it->second.UncheckedGet<HdRenderPassStateSharedPtr>();
+    if (!renderPassState)
+    {
+        return {};
+    }
+
+    const HdRenderPassAovBindingVector& aovBindings = renderPassState->GetAovBindings();
+    const auto binding = std::find_if(aovBindings.begin(), aovBindings.end(),
+        [](HdRenderPassAovBinding const& aovBinding)
+        { return aovBinding.aovName == HdAovTokens->color; });
+    if (binding == aovBindings.end())
+    {
+        return {};
+    }
+
+    HdRenderBuffer* renderBuffer = binding->renderBuffer;
+    if (!renderBuffer && renderIndex)
+    {
+        renderBuffer = static_cast<HdRenderBuffer*>(
+            renderIndex->GetBprim(HdPrimTypeTokens->renderBuffer, binding->renderBufferId));
+    }
+    if (!renderBuffer)
+    {
+        return {};
+    }
+
+    const VtValue resource = renderBuffer->GetResource(/* multiSampled = */ false);
+    return resource.IsHolding<HgiTextureHandle>() ? resource.UncheckedGet<HgiTextureHandle>()
+                                                  : HgiTextureHandle();
+}
+
 } // namespace
 
 WbOitResolveTask::WbOitResolveTask(HdSceneDelegate*, SdfPath const& id) : HdxTask(id) {}
@@ -101,7 +147,10 @@ void WbOitResolveTask::_Sync(
     *dirtyBits = HdChangeTracker::Clean;
 }
 
-void WbOitResolveTask::Prepare(HdTaskContext*, HdRenderIndex*) {}
+void WbOitResolveTask::Prepare(HdTaskContext*, HdRenderIndex* renderIndex)
+{
+    _renderIndex = renderIndex;
+}
 
 void WbOitResolveTask::Execute(HdTaskContext* ctx)
 {
@@ -114,8 +163,9 @@ void WbOitResolveTask::Execute(HdTaskContext* ctx)
         return;
     }
 
-    HgiTextureHandle aovTexture, buffer0, buffer1;
-    _GetTaskContextData(ctx, HdAovTokens->color, &aovTexture);
+    const HgiTextureHandle aovTexture = _GetColorTexture(ctx, _renderIndex);
+
+    HgiTextureHandle buffer0, buffer1;
     _GetTaskContextData(ctx, _wboitTokens->hdxWboitBufferOne, &buffer0);
     _GetTaskContextData(ctx, _wboitTokens->hdxWboitBufferTwo, &buffer1);
 

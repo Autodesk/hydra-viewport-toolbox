@@ -31,6 +31,8 @@
 
 #include <pxr/pxr.h>
 
+#include <pxr/base/tf/errorMark.h>
+#include <pxr/imaging/hdSt/tokens.h>
 #include <pxr/imaging/hdx/tokens.h>
 #include <pxr/usd/usd/attribute.h>
 
@@ -646,4 +648,91 @@ HVT_TEST(TestWboitTask, wboit_recreatedAovs)
     context->run(render, sceneFramePass.get());
 
     ASSERT_TRUE(context->validateImages(computedImageName, TestHelpers::gTestNames.fixtureName));
+}
+
+HVT_TEST(TestWboitTask, wboit_resolveBeforeAovInput)
+{
+    // Validates that the WBOIT resolve task composites into the color AOV of the render pass
+    // state, as HdxOitResolveTask does, so it can run before the AOV input task: no error on the
+    // first frame, and the same image as wboit_recreatedAovs.
+
+    auto context = TestHelpers::CreateTestContext();
+
+    TestHelpers::TestStage stage(context->_backend);
+    ASSERT_TRUE(stage.open(TestHelpers::ResolveAssetPath("usd/translucent_cube.usda").string()));
+
+    hvt::RenderIndexProxyPtr renderIndex;
+    hvt::FramePassPtr sceneFramePass;
+
+    {
+        hvt::RendererDescriptor renderDesc;
+        renderDesc.hgiDriver    = &context->_backend->hgiDriver();
+        renderDesc.rendererName = "HdStormRendererPlugin";
+        hvt::ViewportEngine::CreateRenderer(renderIndex, renderDesc);
+
+        HdSceneIndexBaseRefPtr sceneIndex = hvt::ViewportEngine::CreateUSDSceneIndex(stage.stage());
+        renderIndex->RenderIndex()->InsertSceneIndex(sceneIndex, SdfPath::AbsoluteRootPath());
+
+        hvt::FramePassDescriptor passDesc;
+        passDesc.renderIndex = renderIndex->RenderIndex();
+        passDesc.uid         = SdfPath("/FramePass");
+
+        // Creates the frame pass without its default tasks.
+        sceneFramePass = std::make_unique<hvt::FramePass>(passDesc.uid.GetText());
+        sceneFramePass->Initialize(passDesc);
+    }
+
+    {
+        hvt::TaskManagerPtr& taskManager               = sceneFramePass->GetTaskManager();
+        const auto renderSettings                      = sceneFramePass->GetRenderBufferAccessor();
+        const hvt::FnGetLayerSettings getLayerSettings = [&sceneFramePass]()
+        { return &sceneFramePass->params(); };
+
+        hvt::TaskCreationOptions options;
+        options.useWbOit = true;
+
+        hvt::CreateLightingTask(
+            taskManager, sceneFramePass->GetLightingAccessor(), getLayerSettings);
+        hvt::CreateRenderTask(taskManager, renderSettings, getLayerSettings,
+            HdStMaterialTagTokens->defaultMaterialTag, options);
+        hvt::CreateRenderTask(taskManager, renderSettings, getLayerSettings,
+            HdStMaterialTagTokens->translucent, options);
+        hvt::CreateWbOitResolveTask(taskManager, renderSettings);
+        hvt::CreateAovInputTask(taskManager, renderSettings);
+        hvt::CreatePresentTask(taskManager, renderSettings, getLayerSettings);
+    }
+
+    int frameCount = 10;
+    auto render    = [&]()
+    {
+        auto& params = sceneFramePass->params();
+
+        params.renderBufferSize = GfVec2i(context->width(), context->height());
+        params.viewInfo.framing =
+            hvt::ViewParams::GetDefaultFraming(context->width(), context->height());
+
+        params.viewInfo.viewMatrix       = stage.viewMatrix();
+        params.viewInfo.projectionMatrix = stage.projectionMatrix();
+        params.viewInfo.lights           = stage.defaultLights();
+        params.viewInfo.material         = stage.defaultMaterial();
+        params.viewInfo.ambient          = stage.defaultAmbient();
+
+        params.colorspace      = HdxColorCorrectionTokens->disabled;
+        params.backgroundColor = TestHelpers::ColorDarkGrey;
+        params.selectionColor  = TestHelpers::ColorYellow;
+
+        params.enablePresentation = context->presentationEnabled();
+
+        sceneFramePass->Render();
+
+        context->_backend->waitForGPUIdle();
+
+        return --frameCount > 0;
+    };
+
+    TfErrorMark errorMark;
+    context->run(render, sceneFramePass.get());
+    EXPECT_TRUE(errorMark.IsClean());
+
+    ASSERT_TRUE(context->validateImages(computedImageName, "wboit_recreatedAovs"));
 }
