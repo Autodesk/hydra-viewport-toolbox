@@ -161,6 +161,20 @@ HVT_TEST(TestTransparencyTaskOrder, wbOitVolume)
     ASSERT_TRUE(context->validateImages(computedImageName, TestHelpers::gTestNames.fixtureName));
 }
 
+// The bounding box of the volume draws before the volume resolve: the smoke covers its back edges,
+// but not its front ones. Not with WBOIT, which draws the volume without transparency.
+HVT_TEST(TestTransparencyTaskOrder, oitVolumeBoundingBox)
+{
+    if (!_HasOpenVDB())
+    {
+        GTEST_SKIP() << "OpenUSD is built without OpenVDB support.";
+    }
+
+    auto context = TestHelpers::CreateTestContext();
+    _Render(*context, "usd/translucent_volume.usda", false, true);
+    ASSERT_TRUE(context->validateImages(computedImageName, TestHelpers::gTestNames.fixtureName));
+}
+
 // The bounding box draws before the transparency resolve, as in OpenUSD: under the translucent
 // rectangle, tested against the depth of the opaque geometry only.
 HVT_TEST(TestTransparencyTaskOrder, oitBoundingBox)
