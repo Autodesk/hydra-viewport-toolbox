@@ -180,7 +180,7 @@ translucent rectangles) with WBOIT enabled, validated via image comparison.
 | **Memory** | O(n) per pixel (linked list nodes via SSBOs) | O(1) per pixel (two fixed-size buffers) |
 | **GPU features** | Requires atomic counters, SSBOs | Standard blending and render targets |
 | **Performance** | Varies with overdraw and list length | Constant per-pixel cost |
-| **Volume support** | Yes (`HdxOitVolumeRenderTask`) | No |
+| **Volume support** | Yes (`OitVolumeRenderTask`, an `HdxOitVolumeRenderTask`) | No |
 | **MSAA** | Resolves before OIT pass | Not supported |
 | **WebGPU/Vulkan** | May have driver compatibility issues | Simpler GPU requirements |
 | **Artifacts** | None (exact ordering) | Possible with similar-depth overlapping surfaces |

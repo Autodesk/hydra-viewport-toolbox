@@ -47,21 +47,9 @@ namespace HVT_NS
 {
 
 HgiTextureHandle GetRenderPassAovTexture(
-    HdTaskContext* ctx, HdRenderIndex* renderIndex, TfToken const& aovName)
+    HdRenderPassState const& renderPassState, HdRenderIndex* renderIndex, TfToken const& aovName)
 {
-    const auto it = ctx->find(HdxTokens->renderPassState);
-    if (it == ctx->end() || !it->second.IsHolding<HdRenderPassStateSharedPtr>())
-    {
-        return {};
-    }
-    const HdRenderPassStateSharedPtr renderPassState =
-        it->second.UncheckedGet<HdRenderPassStateSharedPtr>();
-    if (!renderPassState)
-    {
-        return {};
-    }
-
-    const HdRenderPassAovBindingVector& aovBindings = renderPassState->GetAovBindings();
+    const HdRenderPassAovBindingVector& aovBindings = renderPassState.GetAovBindings();
     const auto binding = std::find_if(aovBindings.begin(), aovBindings.end(),
         [&aovName](HdRenderPassAovBinding const& aovBinding)
         { return aovBinding.aovName == aovName; });
@@ -84,6 +72,23 @@ HgiTextureHandle GetRenderPassAovTexture(
     const VtValue resource = renderBuffer->GetResource(/* multiSampled = */ false);
     return resource.IsHolding<HgiTextureHandle>() ? resource.UncheckedGet<HgiTextureHandle>()
                                                   : HgiTextureHandle();
+}
+
+HgiTextureHandle GetRenderPassAovTexture(
+    HdTaskContext* ctx, HdRenderIndex* renderIndex, TfToken const& aovName)
+{
+    const auto it = ctx->find(HdxTokens->renderPassState);
+    if (it == ctx->end() || !it->second.IsHolding<HdRenderPassStateSharedPtr>())
+    {
+        return {};
+    }
+    const HdRenderPassStateSharedPtr renderPassState =
+        it->second.UncheckedGet<HdRenderPassStateSharedPtr>();
+    if (!renderPassState)
+    {
+        return {};
+    }
+    return GetRenderPassAovTexture(*renderPassState, renderIndex, aovName);
 }
 
 } // namespace HVT_NS
