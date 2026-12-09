@@ -18,6 +18,7 @@
 #include <hvt/tasks/aovInputTask.h>
 #include <hvt/tasks/boundingBoxTask.h>
 #include <hvt/tasks/flashPickTask.h>
+#include <hvt/tasks/oitVolumeRenderTask.h>
 #include <hvt/tasks/visualizeAovTask.h>
 #include <hvt/tasks/wboitRenderTask.h>
 #include <hvt/tasks/wboitResolveTask.h>
@@ -42,7 +43,6 @@
 #include <pxr/imaging/hdx/colorizeSelectionTask.h>
 #include <pxr/imaging/hdx/oitRenderTask.h>
 #include <pxr/imaging/hdx/oitResolveTask.h>
-#include <pxr/imaging/hdx/oitVolumeRenderTask.h>
 #include <pxr/imaging/hdx/pickFromRenderBufferTask.h>
 #include <pxr/imaging/hdx/pickTask.h>
 #include <pxr/imaging/hdx/presentTask.h>
@@ -849,8 +849,7 @@ HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
             // standard render task to avoid any issues but no transparency will be rendered.
             return CreateRenderTask<HdxRenderTask>(renderSettingsProvider, updateCallbackParams);
         }
-        return CreateRenderTask<HdxOitVolumeRenderTask>(
-            renderSettingsProvider, updateCallbackParams);
+        return CreateRenderTask<OitVolumeRenderTask>(renderSettingsProvider, updateCallbackParams);
     }
     return CreateRenderTask<HdxRenderTask>(renderSettingsProvider, updateCallbackParams);
 }

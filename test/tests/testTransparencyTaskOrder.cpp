@@ -24,7 +24,10 @@
 
 #include <hvt/engine/framePass.h>
 #include <hvt/engine/taskManager.h>
+#include <hvt/engine/taskUtils.h>
 #include <hvt/engine/viewportEngine.h>
+#include <hvt/tasks/boundingBoxTask.h>
+#include <hvt/tasks/oitVolumeRenderTask.h>
 
 #include <pxr/pxr.h>
 
@@ -32,12 +35,14 @@
 #include <pxr/base/gf/range3d.h>
 #include <pxr/base/plug/registry.h>
 #include <pxr/base/tf/errorMark.h>
+#include <pxr/imaging/hdSt/tokens.h>
 #include <pxr/imaging/hdx/boundingBoxTask.h>
 #include <pxr/imaging/hdx/tokens.h>
 #include <pxr/usd/sdf/path.h>
 
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <string>
 
 #include <RenderingFramework/TestFlags.h>
@@ -57,6 +62,26 @@ bool _HasOpenVDB()
 const GfVec4f kBBoxColor { 1.0f, 1.0f, 0.0f, 1.0f };
 constexpr float kBBoxDashSize = 0.0f;
 
+// Creates a Storm render index for the stage, and a frame pass with the default tasks.
+hvt::FramePassPtr _CreateFramePass(TestHelpers::TestContext& context, TestHelpers::TestStage& stage,
+    bool useWbOit, hvt::RenderIndexProxyPtr& renderIndex)
+{
+    hvt::RendererDescriptor renderDesc;
+    renderDesc.hgiDriver    = &context._backend->hgiDriver();
+    renderDesc.rendererName = "HdStormRendererPlugin";
+    hvt::ViewportEngine::CreateRenderer(renderIndex, renderDesc);
+
+    HdSceneIndexBaseRefPtr sceneIndex = hvt::ViewportEngine::CreateUSDSceneIndex(stage.stage());
+    renderIndex->RenderIndex()->InsertSceneIndex(sceneIndex, SdfPath::AbsoluteRootPath());
+
+    hvt::FramePassDescriptor passDesc;
+    passDesc.renderIndex                  = renderIndex->RenderIndex();
+    passDesc.uid                          = SdfPath("/FramePass");
+    passDesc.taskCreationOptions.useWbOit = useWbOit;
+
+    return hvt::ViewportEngine::CreateFramePass(passDesc);
+}
+
 // Renders the scene with the default tasks, optionally drawing a bounding box between the
 // rectangles.
 void _Render(TestHelpers::TestContext& context, std::string const& sceneName, bool useWbOit,
@@ -66,24 +91,7 @@ void _Render(TestHelpers::TestContext& context, std::string const& sceneName, bo
     ASSERT_TRUE(stage.open(TestHelpers::ResolveAssetPath(sceneName).string()));
 
     hvt::RenderIndexProxyPtr renderIndex;
-    hvt::FramePassPtr framePass;
-
-    {
-        hvt::RendererDescriptor renderDesc;
-        renderDesc.hgiDriver    = &context._backend->hgiDriver();
-        renderDesc.rendererName = "HdStormRendererPlugin";
-        hvt::ViewportEngine::CreateRenderer(renderIndex, renderDesc);
-
-        HdSceneIndexBaseRefPtr sceneIndex = hvt::ViewportEngine::CreateUSDSceneIndex(stage.stage());
-        renderIndex->RenderIndex()->InsertSceneIndex(sceneIndex, SdfPath::AbsoluteRootPath());
-
-        hvt::FramePassDescriptor passDesc;
-        passDesc.renderIndex                  = renderIndex->RenderIndex();
-        passDesc.uid                          = SdfPath("/FramePass");
-        passDesc.taskCreationOptions.useWbOit = useWbOit;
-
-        framePass = hvt::ViewportEngine::CreateFramePass(passDesc);
-    }
+    hvt::FramePassPtr framePass = _CreateFramePass(context, stage, useWbOit, renderIndex);
 
     if (drawBBox)
     {
@@ -159,6 +167,26 @@ HVT_TEST(TestTransparencyTaskOrder, wbOitVolume)
     auto context = TestHelpers::CreateTestContext();
     _Render(*context, "usd/translucent_volume.usda", true, false);
     ASSERT_TRUE(context->validateImages(computedImageName, TestHelpers::gTestNames.fixtureName));
+}
+
+// The bounding box and volume tasks run before the AOV input task: they use the AOVs of the render
+// pass state, not the AOV textures of the task context.
+HVT_TEST(TestTransparencyTaskOrder, oitTaskClasses)
+{
+    auto context = TestHelpers::CreateTestContext();
+    TestHelpers::TestStage stage(context->_backend);
+    ASSERT_TRUE(stage.open(TestHelpers::ResolveAssetPath("usd/translucent_quads.usda").string()));
+
+    hvt::RenderIndexProxyPtr renderIndex;
+    hvt::FramePassPtr framePass = _CreateFramePass(*context, stage, false, renderIndex);
+
+    hvt::TaskManagerPtr& taskManager = framePass->GetTaskManager();
+    const HdTaskSharedPtr bboxTask =
+        taskManager->GetTask(taskManager->GetTaskPath(TfToken("boundingBoxTask")));
+    const HdTaskSharedPtr volumeTask = taskManager->GetTask(
+        taskManager->GetTaskPath(hvt::GetRenderTaskPathLeaf(HdStMaterialTagTokens->volume)));
+    EXPECT_TRUE(std::dynamic_pointer_cast<hvt::BoundingBoxTask>(bboxTask));
+    EXPECT_TRUE(std::dynamic_pointer_cast<hvt::OitVolumeRenderTask>(volumeTask));
 }
 
 // The bounding box of the volume draws before the volume resolve: the smoke covers its back edges,

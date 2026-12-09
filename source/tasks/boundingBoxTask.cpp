@@ -37,53 +37,10 @@
 #endif
 // clang-format on
 
-#include <optional>
-
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace HVT_NS
 {
-
-namespace
-{
-
-// Sets a task context value for the lifetime of the instance, then restores the previous one.
-class _ScopedTaskContextValue
-{
-public:
-    _ScopedTaskContextValue(HdTaskContext* ctx, TfToken const& key, VtValue const& value) :
-        _ctx(ctx), _key(key)
-    {
-        const auto it = _ctx->find(_key);
-        if (it != _ctx->end())
-        {
-            _previous = it->second;
-        }
-        (*_ctx)[_key] = value;
-    }
-
-    ~_ScopedTaskContextValue()
-    {
-        if (_previous)
-        {
-            (*_ctx)[_key] = *_previous;
-        }
-        else
-        {
-            _ctx->erase(_key);
-        }
-    }
-
-    _ScopedTaskContextValue(const _ScopedTaskContextValue&)            = delete;
-    _ScopedTaskContextValue& operator=(const _ScopedTaskContextValue&) = delete;
-
-private:
-    HdTaskContext* _ctx;
-    TfToken _key;
-    std::optional<VtValue> _previous;
-};
-
-} // namespace
 
 BoundingBoxTask::BoundingBoxTask(HdSceneDelegate* delegate, SdfPath const& id) :
     HdxBoundingBoxTask(delegate, id)
@@ -107,8 +64,8 @@ void BoundingBoxTask::Execute(HdTaskContext* ctx)
     }
 
     // HdxBoundingBoxTask draws into the AOV textures of the task context.
-    const _ScopedTaskContextValue scopedColor(ctx, HdAovTokens->color, VtValue(color));
-    const _ScopedTaskContextValue scopedDepth(ctx, HdAovTokens->depth, VtValue(depth));
+    const ScopedTaskContextValue scopedColor(ctx, HdAovTokens->color, VtValue(color));
+    const ScopedTaskContextValue scopedDepth(ctx, HdAovTokens->depth, VtValue(depth));
     HdxBoundingBoxTask::Execute(ctx);
 }
 
