@@ -199,12 +199,13 @@ renderPipelines/<passName>
         { name, type, enabled, <type params> }
         type = draw        → draw { materialTag, rootPaths, repr, depthTest, depthWrite,
                                     depthReadback, blend, enableLighting }
+        type = boundingBox → boundingBox { color, dashSize }
         type = background  → { kind: skydome | gradient | image | sky, typed params }
         type = <host>      → registered by the host, e.g. directContext
-    postProcess: ordered vector (selection, ssao, colorCorrection, boundingBox, ...)
+    postProcess: ordered vector (selection, ssao, colorCorrection, ...)
 ```
 
-The pipeline and draw step members are implemented in `source/schemas/renderPipelineSchemas.py`;
+The pipeline, draw step and bounding box step members are implemented in `source/schemas/renderPipelineSchemas.py`;
 the rest is proposed.
 
 - **First job, task creation:** the step list. Adding, removing or reordering steps rebuilds the
@@ -220,7 +221,7 @@ the rest is proposed.
 
 ## Status
 
-Implemented: the draw step (case 1), the pipeline's `lighting` and `skydome`, and their builder, `CreateRenderPipelineTasks`
+Implemented: the draw step (case 1), the bounding box step, the pipeline's `lighting` and `skydome`, the resolve tasks, and their builder, `CreateRenderPipelineTasks`
 (`include/hvt/engine/renderPipelineTasks.h`). `TestRenderPipelineTasks.revitDrawTasks` compares
 the schema-built tasks with the port of `createRevitTasks` (name, type, enabled, params,
 collection, render tags, and the params of the light and shadow tasks), before and after runtime edits (repr, root paths, `silhouette` toggle).
@@ -230,10 +231,49 @@ Findings so far:
 - **One update function for every draw step.** The builder passes the step's settings to the
   material tag overload of `CreateRenderTask` as an update function, so a step keeps its OIT or
   WBOIT task type. `DefaultRenderTaskUpdateFn` runs first, then the step's settings.
-- **Volume never uses WBOIT.** The builder creates volume steps with `useWbOit` off, as Revit does.
-  `HdxOitVolumeRenderTask` then needs the buffers `HdxOitResolveTask` allocates, which Revit's
-  WBOIT path doesn't create (inferred from the code, not observed). The builder doesn't create
-  resolve tasks yet.
+- **One transparency technique per frame pass.** OIT (sorted per-pixel fragments) and WBOIT
+  (weighted blending) each need their own resolve, and `HdxOitVolumeRenderTask` only writes to
+  the OIT buffers, so it can't be paired with WBOIT. The builder uses the pass options for every
+  step, as `CreateRenderTask` does: with WBOIT, volume is a plain render task. Revit creates
+  volume with the default options, so with WBOIT its OIT volume render task has no OIT resolve
+  task and volumes aren't drawn (`TF_CODING_ERROR` in `HdxOitVolumeRenderTask::Execute`). The
+  port uses the WBOIT option for volume: a deliberate difference.
+- **One resolve task, right after the last transparency draw.** The builder adds the WBOIT
+  resolve task when the pass has a WBOIT render task, or else the OIT resolve task when it has an
+  OIT or OIT volume render task, right after the last translucent or volume draw step (with
+  WBOIT, after the plain volume draw too, as `CreateDefaultTasks` does). The later draws cover
+  the transparency; the steps in between, e.g. a bounding box, stay under it. Revit resolves after
+  `detailForeground`, which composites translucent over it; the port resolves before it: a
+  deliberate difference. The resolve is not a step: how the transparency and the volumes reach
+  the color AOV is the renderer's business.
+- **The bounding box is a step.** Its position decides what is composited over it: before the
+  resolve, the translucent prims and the volumes cover the boxes, as in OpenUSD's task
+  controllers. `HdxBoundingBoxTask` draws into the AOV textures the AOV input task publishes, so
+  HVT's `BoundingBoxTask` gives it the AOVs of the render pass state instead (non-Storm render
+  buffers are not Hgi textures, so there it falls back to the AOV input textures). The boxes stay
+  runtime values of the task; the step only sets the line style. `CreateDefaultTasks` creates it
+  between translucent and volume, and the AOV input task after the resolve; the Revit port does
+  the same, where `createRevitTasks` creates both after `detailForeground`.
+  `TestTransparencyTaskOrder` covers the first frame, which has no AOV input textures yet.
+- **Revit's WBOIT task is not HVT's.** `createRevitTasks` draws translucent with
+  `RhWeightedBlendOitRenderTask`, derived from `HdxWbOitRenderTask` (Autodesk's OpenUSD fork),
+  and resolves with `HdxWbOitResolveTask`. The builder detects WBOIT by casting to HVT's
+  `WbOitRenderTask`, so it creates no resolve for Revit's task: Revit has to declare the resolve
+  its task needs (see the host step registry).
+- **One WBOIT draw per frame pass (from the code, not observed).** Each `WbOitRenderTask`
+  allocates and clears its own two buffers and publishes them under the same task context tokens,
+  so `WbOitResolveTask` composites only the last one. It also consumes Hydra's
+  `HdxTokens->oitRequestFlag`, so it can't run alongside an OIT resolve task. Supporting several
+  WBOIT draws needs buffers shared by all of them, as Hydra's OIT does.
+- **No resolve needs the AOV input task.** `HdxOitResolveTask` composites into the color AOV of
+  the render pass state in the task context; `WbOitResolveTask` now does the same (it used to read
+  the color texture the AOV input task publishes, so a resolve before it failed on the first
+  frame). In Storm the AOV input task only publishes the AOV textures for the tasks that read the
+  task context (bounding box, post-process), and the volume draw reads depth through its own AOV
+  input bindings. `TestRenderPipelineRendering.renderWbOitTranslucent` covers it.
+- **MSAA (open).** Translucent, volume and both resolves write the single-sampled AOV textures,
+  and every MSAA draw resolves its AOVs into them when its pass ends, so an MSAA draw after them
+  (e.g., Revit's `detailForeground`) overwrites them. Untested.
 - **AOV clearing differs.** Revit's custom draws always use no-clear AOV bindings; the builder
   uses HVT's rule that the first render task clears. Untested: nothing renders, so the bindings
   are empty on both sides.
@@ -250,8 +290,10 @@ Findings so far:
   comes from the lighting shader, so `skydome` alone still creates the light task (not the shadow
   task). Toggling it adds or removes the task in HVT, while it's value-only in Flash.
 
-Next: resolve tasks added by the builder, then a `defaultTasks` test
-comparing `CreateDefaultTasks` with a schema pipeline.
+`TestRenderPipelineTasks.defaultTasks` compares a schema pipeline with the Storm tasks of
+`CreateDefaultTasks`, excluding by name the AOV input task and the screen space tasks after it.
+
+Next: the post-process list, then a rendered image comparison of the two pipelines.
 
 ## Workplan
 
@@ -270,7 +312,7 @@ not yet covered by the schema are excluded from the comparison explicitly, never
 5. **Case 2:** lighting and shadow services, and the skydome background step.
 6. **Case 3:** background and DirectContext steps as host steps using the stand-ins; typed
    gradient, image and sky params schemas replacing Flash's float-array conventions.
-7. **Post-process list:** AOV input, bounding box, OIT resolve, selection, SSAO (with the settings
+7. **Post-process list:** AOV input (implicit, before the first screen space task), selection, SSAO (with the settings
    change as a runtime edit), color correction, visualize AOV, present, pick. At this point the
    whole Storm task list matches the baseline.
 8. **Fix the WBOIT framing bug** in the task itself, independent of the schema. Both sides switch

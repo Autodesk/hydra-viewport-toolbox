@@ -15,12 +15,17 @@
 #include <hvt/engine/renderPipelineTasks.h>
 
 #include <hvt/engine/taskUtils.h>
+#include <hvt/tasks/wboitRenderTask.h>
 
+#include <pxr/base/gf/vec4f.h>
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/imaging/hd/repr.h>
 #include <pxr/imaging/hd/rprimCollection.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hdSt/tokens.h>
+#include <pxr/imaging/hdx/boundingBoxTask.h>
+#include <pxr/imaging/hdx/oitRenderTask.h>
+#include <pxr/imaging/hdx/oitVolumeRenderTask.h>
 
 #include <optional>
 
@@ -144,15 +149,104 @@ SdfPath _CreateDrawTask(TaskManagerPtr& taskManager,
                         UpdateRenderTaskFnInput const& inputParams)
     { return _UpdateDrawStep(step, renderBufferSettings, inputParams); };
 
-    // WBOIT doesn't support volume rendering, so volume always uses the OIT volume render task.
-    TaskCreationOptions stepOptions = options;
-    if (step.materialTag == HdStMaterialTagTokens->volume)
+    return CreateRenderTask(
+        taskManager, renderSettingsProvider, getLayerSettings, step.materialTag, options, updateFn);
+}
+
+// Creates the task of a bounding box step. The boxes are runtime values of the task; the step only
+// sets the line style it describes.
+SdfPath _CreateBoundingBoxTask(TaskManagerPtr& taskManager,
+    RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider, TfToken const& stepName,
+    HdRenderPipelineBoundingBoxSchema const& boundingBox)
+{
+    const auto renderSettings = renderSettingsProvider.lock();
+    if (!renderSettings || !renderSettings->IsAovSupported())
     {
-        stepOptions.useWbOit = false;
+        return {};
     }
 
-    return CreateRenderTask(taskManager, renderSettingsProvider, getLayerSettings,
-        step.materialTag, stepOptions, updateFn);
+    const SdfPath taskPath = CreateBoundingBoxTask(taskManager, renderSettingsProvider);
+    if (taskPath.IsEmpty())
+    {
+        return {};
+    }
+    if (!stepName.IsEmpty() && stepName != taskPath.GetNameToken())
+    {
+        TF_WARN("Bounding box step '%s': its task is named '%s'.", stepName.GetText(),
+            taskPath.GetName().c_str());
+    }
+
+    auto params =
+        taskManager->GetTaskValue(taskPath, HdTokens->params).Get<HdxBoundingBoxTaskParams>();
+    if (auto const color = _GetValue<GfVec4f>(boundingBox.GetColor()))
+    {
+        params.color = *color;
+    }
+    if (auto const dashSize = _GetValue<float>(boundingBox.GetDashSize()))
+    {
+        params.dashSize = *dashSize;
+    }
+    taskManager->SetTaskValue(taskPath, HdTokens->params, VtValue(params));
+
+    return taskPath;
+}
+
+// Returns the index of the last draw step of translucent or volume prims, or the number of steps.
+size_t _GetLastTransparencyStep(HdRenderPipelineStepVectorSchema const& steps)
+{
+    size_t last = steps.GetNumElements();
+    for (size_t i = 0; i < steps.GetNumElements(); ++i)
+    {
+        HdRenderPipelineStepSchema const step = steps.GetElement(i);
+        if (_GetValue<TfToken>(step.GetType()).value_or(TfToken()) !=
+            HdRenderPipelineStepSchemaTokens->draw)
+        {
+            continue;
+        }
+        const TfToken materialTag =
+            _GetValue<TfToken>(step.GetDraw().GetMaterialTag()).value_or(TfToken());
+        if (materialTag == HdStMaterialTagTokens->translucent ||
+            materialTag == HdStMaterialTagTokens->volume)
+        {
+            last = i;
+        }
+    }
+    return last;
+}
+
+// The order-independent transparency draws only fill their own buffers. One resolve task right
+// after the last translucent or volume draw composites the buffers into the color AOV, so the
+// later draws cover them, and the steps in between (e.g. bounding boxes) stay under them. The
+// options choose one technique for the whole pass: WBOIT draws volume without OIT.
+SdfPath _CreateResolveTask(TaskManagerPtr& taskManager,
+    RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
+    SdfPathVector const& taskPaths)
+{
+    const auto renderSettings = renderSettingsProvider.lock();
+    if (!renderSettings || !renderSettings->IsAovSupported())
+    {
+        return {};
+    }
+
+    bool hasWbOit = false;
+    bool hasOit   = false;
+    for (SdfPath const& taskPath : taskPaths)
+    {
+        HdTask* task = taskManager->GetTask(taskPath).get();
+        hasWbOit     = hasWbOit || dynamic_cast<WbOitRenderTask*>(task);
+        hasOit       = hasOit || dynamic_cast<HdxOitRenderTask*>(task) ||
+            dynamic_cast<HdxOitVolumeRenderTask*>(task);
+    }
+
+    if (hasWbOit)
+    {
+        return CreateWbOitResolveTask(taskManager, renderSettingsProvider);
+    }
+    if (hasOit)
+    {
+        return CreateOitResolveTask(taskManager, renderSettingsProvider);
+    }
+    return {};
 }
 
 } // anonymous namespace
@@ -193,31 +287,48 @@ SdfPathVector CreateRenderPipelineTasks(TaskManagerPtr& taskManager,
     }
 
     HdRenderPipelineStepVectorSchema const steps = pipeline.GetSteps();
+    const size_t lastTransparencyStep            = _GetLastTransparencyStep(steps);
     for (size_t i = 0; i < steps.GetNumElements(); ++i)
     {
         HdRenderPipelineStepSchema const step = steps.GetElement(i);
         const TfToken name = _GetValue<TfToken>(step.GetName()).value_or(TfToken());
         const TfToken type = _GetValue<TfToken>(step.GetType()).value_or(TfToken());
 
-        if (type != HdRenderPipelineStepSchemaTokens->draw)
+        SdfPath taskPath;
+        if (type == HdRenderPipelineStepSchemaTokens->draw)
+        {
+            taskPath = _CreateDrawTask(taskManager, renderSettingsProvider, getLayerSettings, name,
+                _ReadDrawStep(step.GetDraw()), options);
+        }
+        else if (type == HdRenderPipelineStepSchemaTokens->boundingBox)
+        {
+            taskPath = _CreateBoundingBoxTask(
+                taskManager, renderSettingsProvider, name, step.GetBoundingBox());
+        }
+        else
         {
             TF_WARN("Render pipeline step '%s' has the unsupported type '%s'.", name.GetText(),
                 type.GetText());
-            continue;
         }
 
-        const SdfPath taskPath = _CreateDrawTask(taskManager, renderSettingsProvider,
-            getLayerSettings, name, _ReadDrawStep(step.GetDraw()), options);
-        if (taskPath.IsEmpty())
+        if (!taskPath.IsEmpty())
         {
-            continue;
+            if (!_GetValue<bool>(step.GetEnabled()).value_or(true))
+            {
+                taskManager->EnableTask(taskPath, false);
+            }
+            taskPaths.push_back(taskPath);
         }
 
-        if (!_GetValue<bool>(step.GetEnabled()).value_or(true))
+        if (i == lastTransparencyStep)
         {
-            taskManager->EnableTask(taskPath, false);
+            const SdfPath resolvePath =
+                _CreateResolveTask(taskManager, renderSettingsProvider, taskPaths);
+            if (!resolvePath.IsEmpty())
+            {
+                taskPaths.push_back(resolvePath);
+            }
         }
-        taskPaths.push_back(taskPath);
     }
 
     return taskPaths;

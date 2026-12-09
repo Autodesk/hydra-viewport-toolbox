@@ -22,6 +22,7 @@
 
 #include "hvt/schemas/api.h"
 #include "hvt/schemas/renderPipelineDrawSchema.h"
+#include "hvt/schemas/renderPipelineBoundingBoxSchema.h"
 
 #include "pxr/imaging/hd/schema.h"
 
@@ -38,6 +39,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     (type) \
     (enabled) \
     (draw) \
+    (boundingBox) \
 
 TF_DECLARE_PUBLIC_TOKENS(HdRenderPipelineStepSchemaTokens, HVT_API,
     HD_RENDER_PIPELINE_STEP_SCHEMA_TOKENS);
@@ -85,7 +87,11 @@ public:
 
     /// Description of a draw step.
     HVT_API
-    HdRenderPipelineDrawSchema GetDraw() const; 
+    HdRenderPipelineDrawSchema GetDraw() const;
+
+    /// Description of a bounding box step.
+    HVT_API
+    HdRenderPipelineBoundingBoxSchema GetBoundingBox() const; 
 
     /// @} 
 
@@ -105,7 +111,8 @@ public:
         const HdTokenDataSourceHandle &name,
         const HdTokenDataSourceHandle &type,
         const HdBoolDataSourceHandle &enabled,
-        const HdContainerDataSourceHandle &draw
+        const HdContainerDataSourceHandle &draw,
+        const HdContainerDataSourceHandle &boundingBox
     );
 
     /// \class HdRenderPipelineStepSchema::Builder
@@ -129,6 +136,9 @@ public:
         HVT_API
         Builder &SetDraw(
             const HdContainerDataSourceHandle &draw);
+        HVT_API
+        Builder &SetBoundingBox(
+            const HdContainerDataSourceHandle &boundingBox);
 
         /// Returns a container data source containing the members set thus far.
         HVT_API
@@ -139,6 +149,7 @@ public:
         HdTokenDataSourceHandle _type;
         HdBoolDataSourceHandle _enabled;
         HdContainerDataSourceHandle _draw;
+        HdContainerDataSourceHandle _boundingBox;
 
     };
 

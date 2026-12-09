@@ -26,6 +26,7 @@
 #endif
 // clang-format on
 
+#include <hvt/schemas/renderPipelineBoundingBoxSchema.h>
 #include <hvt/schemas/renderPipelineDrawSchema.h>
 #include <hvt/schemas/renderPipelineSchema.h>
 #include <hvt/schemas/renderPipelineStepSchema.h>
