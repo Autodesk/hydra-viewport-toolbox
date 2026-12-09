@@ -16,6 +16,8 @@
 
 #include <hvt/tasks/resources.h>
 
+#include "renderPassAovs.h"
+
 // clang-format off
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -26,10 +28,6 @@
 #endif
 // clang-format on
 
-#include <pxr/imaging/hd/aov.h>
-#include <pxr/imaging/hd/renderBuffer.h>
-#include <pxr/imaging/hd/renderIndex.h>
-#include <pxr/imaging/hd/renderPassState.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hdx/tokens.h>
 
@@ -41,7 +39,6 @@
 #endif
 // clang-format on
 
-#include <algorithm>
 #include <iostream>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -77,47 +74,6 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens, ((shader, "WBOIT_Resolve::Fragment")));
 #pragma warning(pop)
 #endif
 // clang-format on
-
-// Returns the single-sampled color texture of the render pass state in the task context, i.e.,
-// the color AOV the transparent geometry is composited into.
-HgiTextureHandle _GetColorTexture(HdTaskContext* ctx, HdRenderIndex* renderIndex)
-{
-    const auto it = ctx->find(HdxTokens->renderPassState);
-    if (it == ctx->end() || !it->second.IsHolding<HdRenderPassStateSharedPtr>())
-    {
-        return {};
-    }
-    const HdRenderPassStateSharedPtr renderPassState =
-        it->second.UncheckedGet<HdRenderPassStateSharedPtr>();
-    if (!renderPassState)
-    {
-        return {};
-    }
-
-    const HdRenderPassAovBindingVector& aovBindings = renderPassState->GetAovBindings();
-    const auto binding = std::find_if(aovBindings.begin(), aovBindings.end(),
-        [](HdRenderPassAovBinding const& aovBinding)
-        { return aovBinding.aovName == HdAovTokens->color; });
-    if (binding == aovBindings.end())
-    {
-        return {};
-    }
-
-    HdRenderBuffer* renderBuffer = binding->renderBuffer;
-    if (!renderBuffer && renderIndex)
-    {
-        renderBuffer = static_cast<HdRenderBuffer*>(
-            renderIndex->GetBprim(HdPrimTypeTokens->renderBuffer, binding->renderBufferId));
-    }
-    if (!renderBuffer)
-    {
-        return {};
-    }
-
-    const VtValue resource = renderBuffer->GetResource(/* multiSampled = */ false);
-    return resource.IsHolding<HgiTextureHandle>() ? resource.UncheckedGet<HgiTextureHandle>()
-                                                  : HgiTextureHandle();
-}
 
 } // namespace
 
@@ -163,7 +119,8 @@ void WbOitResolveTask::Execute(HdTaskContext* ctx)
         return;
     }
 
-    const HgiTextureHandle aovTexture = _GetColorTexture(ctx, _renderIndex);
+    const HgiTextureHandle aovTexture =
+        GetRenderPassAovTexture(ctx, _renderIndex, HdAovTokens->color);
 
     HgiTextureHandle buffer0, buffer1;
     _GetTaskContextData(ctx, _wboitTokens->hdxWboitBufferOne, &buffer0);
