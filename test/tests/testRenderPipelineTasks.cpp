@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Compares the draw tasks created from a render pipeline schema with the ones Revit creates by
-// code (RhTaskCreationHelper::createRevitTasks), which is the baseline. Only the draw tasks are
-// compared (case 1 of docs/renderPipelineSchema-workplan.md): the lighting, shadow, background,
-// DirectContext and post-process tasks are not described by the schema yet. The sky dome task is
-// created first in both task lists, as in Revit, because the first render task clears the AOVs.
+// Compares the tasks created from a render pipeline schema with the ones created by code, which are
+// the baseline: Revit's (RhTaskCreationHelper::createRevitTasks) and HVT's (CreateDefaultTasks).
+// Only the lighting, shadow, sky dome and draw tasks are compared (cases 1 and 2 of
+// docs/renderPipelineSchema-workplan.md): the background, DirectContext and post-process tasks are
+// not described by the schema yet.
 
 #include <RenderingFramework/TestContextCreator.h>
 
@@ -40,6 +40,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -144,35 +145,35 @@ SdfPath _CreateCustomRenderTask(hvt::TaskManagerPtr& taskManager,
         }
     };
 
-    return taskManager->AddRenderTask<HdxRenderTask>(hvt::GetRenderTaskPathLeaf(materialTag),
-        getLayerSettings()->renderParams, fnCommit);
+    return taskManager->AddRenderTask<HdxRenderTask>(
+        hvt::GetRenderTaskPathLeaf(materialTag), getLayerSettings()->renderParams, fnCommit);
 }
 
 void _CreateBaselineTasks(hvt::FramePass& framePass)
 {
     const RevitTags tags;
-    hvt::TaskManagerPtr& taskManager = framePass.GetTaskManager();
-    const auto renderSettings        = framePass.GetRenderBufferAccessor();
+    hvt::TaskManagerPtr& taskManager               = framePass.GetTaskManager();
+    const auto renderSettings                      = framePass.GetRenderBufferAccessor();
     const hvt::FnGetLayerSettings getLayerSettings = [&framePass]() { return &framePass.params(); };
 
     hvt::CreateLightingTask(taskManager, framePass.GetLightingAccessor(), getLayerSettings);
     hvt::CreateShadowTask(taskManager, getLayerSettings);
     hvt::CreateSkyDomeTask(taskManager, renderSettings, getLayerSettings);
 
-    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
-        DepthMode::TestAndWrite, tags.detailBackground, BlendMode::Opaque);
-    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
-        DepthMode::TestAndWrite, tags.underlay, BlendMode::Opaque);
-    hvt::CreateRenderTask(taskManager, renderSettings, getLayerSettings,
-        HdStMaterialTagTokens->defaultMaterialTag);
-    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
-        DepthMode::TestAndWrite, tags.lines, BlendMode::Opaque);
-    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
-        DepthMode::TestAndWrite, tags.retouched, BlendMode::Opaque);
-    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
-        DepthMode::TestNoWrite, tags.foreground, BlendMode::Opaque);
-    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
-        DepthMode::TestAndWrite, tags.silhouette, BlendMode::Opaque);
+    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestAndWrite,
+        tags.detailBackground, BlendMode::Opaque);
+    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestAndWrite,
+        tags.underlay, BlendMode::Opaque);
+    hvt::CreateRenderTask(
+        taskManager, renderSettings, getLayerSettings, HdStMaterialTagTokens->defaultMaterialTag);
+    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestAndWrite,
+        tags.lines, BlendMode::Opaque);
+    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestAndWrite,
+        tags.retouched, BlendMode::Opaque);
+    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestNoWrite,
+        tags.foreground, BlendMode::Opaque);
+    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestAndWrite,
+        tags.silhouette, BlendMode::Opaque);
     taskManager->EnableTask(hvt::GetRenderTaskPathLeaf(tags.silhouette), false);
     _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestNoWrite,
         tags.modelAnnotationSurface, BlendMode::Alpha);
@@ -190,10 +191,24 @@ void _CreateBaselineTasks(hvt::FramePass& framePass)
 #endif
     hvt::CreateRenderTask(taskManager, renderSettings, getLayerSettings,
         HdStMaterialTagTokens->translucent, hvt::TaskCreationOptions { true });
-    hvt::CreateRenderTask(
-        taskManager, renderSettings, getLayerSettings, HdStMaterialTagTokens->volume);
-    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings,
-        DepthMode::TestAndWrite, tags.detailForeground, BlendMode::Opaque);
+
+    // Differs from createRevitTasks, which creates the AOV input and bounding box tasks after
+    // detailForeground: the bounding box task draws into the AOVs of the render pass state, and
+    // comes before the volume to stay under the transparency.
+    hvt::CreateBoundingBoxTask(taskManager, renderSettings);
+
+    // Differs from createRevitTasks, which creates volume with the default options: its OIT volume
+    // render task has no OIT resolve task with WBOIT, so volumes aren't drawn. With the WBOIT
+    // option, volume uses a plain render task.
+    hvt::CreateRenderTask(taskManager, renderSettings, getLayerSettings,
+        HdStMaterialTagTokens->volume, hvt::TaskCreationOptions { true });
+
+    // Differs from createRevitTasks, which resolves after detailForeground: resolving right after
+    // the last transparency draw lets the later draws cover it.
+    hvt::CreateWbOitResolveTask(taskManager, renderSettings);
+
+    _CreateCustomRenderTask(taskManager, renderSettings, getLayerSettings, DepthMode::TestAndWrite,
+        tags.detailForeground, BlendMode::Opaque);
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -203,8 +218,8 @@ void _CreateBaselineTasks(hvt::FramePass& framePass)
 HdContainerDataSourceHandle _DefaultDrawStep(TfToken const& materialTag)
 {
     return HdRenderPipelineStepSchema::Builder()
-        .SetType(HdRetainedTypedSampledDataSource<TfToken>::New(
-            HdRenderPipelineStepSchemaTokens->draw))
+        .SetType(
+            HdRetainedTypedSampledDataSource<TfToken>::New(HdRenderPipelineStepSchemaTokens->draw))
         .SetDraw(HdRenderPipelineDrawSchema::Builder()
                 .SetMaterialTag(HdRetainedTypedSampledDataSource<TfToken>::New(materialTag))
                 .Build())
@@ -235,14 +250,25 @@ HdContainerDataSourceHandle _RevitDrawStep(TfToken const& materialTag, bool dept
     }
 
     HdRenderPipelineStepSchema::Builder step;
-    step.SetType(HdRetainedTypedSampledDataSource<TfToken>::New(
-                     HdRenderPipelineStepSchemaTokens->draw))
+    step.SetType(
+            HdRetainedTypedSampledDataSource<TfToken>::New(HdRenderPipelineStepSchemaTokens->draw))
         .SetDraw(draw.Build());
     if (!enabled)
     {
         step.SetEnabled(HdRetainedTypedSampledDataSource<bool>::New(false));
     }
     return step.Build();
+}
+
+// A bounding box step with the default line style.
+HdContainerDataSourceHandle _BoundingBoxStep()
+{
+    return HdRenderPipelineStepSchema::Builder()
+        .SetName(HdRetainedTypedSampledDataSource<TfToken>::New(TfToken("boundingBoxTask")))
+        .SetType(HdRetainedTypedSampledDataSource<TfToken>::New(
+            HdRenderPipelineStepSchemaTokens->boundingBox))
+        .SetBoundingBox(HdRenderPipelineBoundingBoxSchema::Builder().Build())
+        .Build();
 }
 
 HdContainerDataSourceHandle _RevitPipeline()
@@ -268,6 +294,7 @@ HdContainerDataSourceHandle _RevitPipeline()
         _DefaultDrawStep(HdStMaterialTagTokens->draworder),
 #endif
         _DefaultDrawStep(HdStMaterialTagTokens->translucent),
+        _BoundingBoxStep(),
         _DefaultDrawStep(HdStMaterialTagTokens->volume),
         _RevitDrawStep(tags.detailForeground,       true,  true),
     };
@@ -281,14 +308,42 @@ HdContainerDataSourceHandle _RevitPipeline()
         .Build();
 }
 
-void _CreateSchemaTasks(hvt::FramePass& framePass, HdContainerDataSourceHandle const& pipeline)
+void _CreateSchemaTasks(hvt::FramePass& framePass, HdContainerDataSourceHandle const& pipeline,
+    hvt::TaskCreationOptions const& options = hvt::TaskCreationOptions { true })
 {
-    hvt::TaskManagerPtr& taskManager = framePass.GetTaskManager();
-    const auto renderSettings        = framePass.GetRenderBufferAccessor();
+    hvt::TaskManagerPtr& taskManager               = framePass.GetTaskManager();
+    const auto renderSettings                      = framePass.GetRenderBufferAccessor();
     const hvt::FnGetLayerSettings getLayerSettings = [&framePass]() { return &framePass.params(); };
 
     hvt::CreateRenderPipelineTasks(taskManager, renderSettings, framePass.GetLightingAccessor(),
-        getLayerSettings, HdRenderPipelineSchema(pipeline), hvt::TaskCreationOptions { true });
+        getLayerSettings, HdRenderPipelineSchema(pipeline), options);
+}
+
+// Stands for a bounding box step in the material tags of _DefaultPipeline.
+const TfToken _kBoundingBoxStep { "<boundingBox>" };
+
+// A pipeline with the given lighting and sky dome, drawing the given material tags the default way.
+HdContainerDataSourceHandle _DefaultPipeline(
+    bool lighting, bool skydome, TfTokenVector const& materialTags)
+{
+    std::vector<HdDataSourceBaseHandle> steps;
+    for (TfToken const& materialTag : materialTags)
+    {
+        steps.push_back(
+            materialTag == _kBoundingBoxStep ? _BoundingBoxStep() : _DefaultDrawStep(materialTag));
+    }
+
+    HdRenderPipelineSchema::Builder pipeline;
+    if (lighting)
+    {
+        pipeline.SetLighting(HdRetainedTypedSampledDataSource<bool>::New(true));
+    }
+    if (skydome)
+    {
+        pipeline.SetSkydome(HdRetainedTypedSampledDataSource<bool>::New(true));
+    }
+    return pipeline.SetSteps(HdRetainedSmallVectorDataSource::New(steps.size(), steps.data()))
+        .Build();
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -318,9 +373,9 @@ std::vector<TaskState> _GetTaskStates(hvt::TaskManager& taskManager)
     for (SdfPath const& path : allPaths)
     {
         TaskState state;
-        state.name    = path.GetName();
-        state.enabled = std::find(enabledPaths.begin(), enabledPaths.end(), path) !=
-            enabledPaths.end();
+        state.name = path.GetName();
+        state.enabled =
+            std::find(enabledPaths.begin(), enabledPaths.end(), path) != enabledPaths.end();
 
         const HdTaskSharedPtr task = taskManager.GetTask(path);
         if (HdTask const* pTask = task.get())
@@ -465,6 +520,52 @@ void _SetRevitLayerParams(hvt::FramePass& framePass, TfToken const& repr)
     framePass.params().renderParams.enableLighting = true;
 }
 
+hvt::RenderIndexProxyPtr _CreateStormRenderer(HdDriver& hgiDriver)
+{
+    hvt::RenderIndexProxyPtr renderIndexProxy;
+    hvt::RendererDescriptor rendererDesc;
+    rendererDesc.hgiDriver    = &hgiDriver;
+    rendererDesc.rendererName = "HdStormRendererPlugin";
+    hvt::ViewportEngine::CreateRenderer(renderIndexProxy, rendererDesc);
+    return renderIndexProxy;
+}
+
+hvt::FramePassPtr _CreateFramePass(
+    hvt::RenderIndexProxyPtr const& renderIndexProxy, SdfPath const& uid)
+{
+    hvt::FramePassDescriptor desc { renderIndexProxy->RenderIndex(), uid, {}, {} };
+    auto framePass = std::make_unique<hvt::FramePass>(uid.GetText());
+    framePass->Initialize(desc);
+    return framePass;
+}
+
+// Removes the named tasks from the states, and expects each one to be there.
+std::vector<TaskState> _RemoveTasks(
+    std::vector<TaskState> states, std::vector<std::string> const& names)
+{
+    for (std::string const& name : names)
+    {
+        auto const it = std::find_if(states.begin(), states.end(),
+            [&name](TaskState const& state) { return state.name == name; });
+        EXPECT_NE(it, states.end()) << name;
+        if (it != states.end())
+        {
+            states.erase(it);
+        }
+    }
+    return states;
+}
+
+std::vector<std::string> _GetTaskNames(hvt::TaskManager& taskManager)
+{
+    std::vector<std::string> names;
+    for (TaskState const& state : _GetTaskStates(taskManager))
+    {
+        names.push_back(state.name);
+    }
+    return names;
+}
+
 } // anonymous namespace
 
 HVT_TEST(TestRenderPipelineTasks, revitDrawTasks)
@@ -523,33 +624,176 @@ HVT_TEST(TestRenderPipelineTasks, revitDrawTasks)
 HVT_TEST(TestRenderPipelineTasks, skydomeWithoutLighting)
 {
     auto testContext = TestHelpers::CreateTestContext();
+    const hvt::RenderIndexProxyPtr renderIndexProxy =
+        _CreateStormRenderer(testContext->_backend->hgiDriver());
+    hvt::FramePassPtr framePass = _CreateFramePass(renderIndexProxy, SdfPath("/schema"));
 
-    hvt::RenderIndexProxyPtr renderIndexProxy;
-    hvt::RendererDescriptor rendererDesc;
-    rendererDesc.hgiDriver    = &testContext->_backend->hgiDriver();
-    rendererDesc.rendererName = "HdStormRendererPlugin";
-    hvt::ViewportEngine::CreateRenderer(renderIndexProxy, rendererDesc);
+    _CreateSchemaTasks(
+        *framePass, _DefaultPipeline(false, true, { HdStMaterialTagTokens->defaultMaterialTag }));
 
-    const SdfPath uid("/schema");
-    hvt::FramePassDescriptor desc { renderIndexProxy->RenderIndex(), uid, {}, {} };
-    auto framePass = std::make_unique<hvt::FramePass>(uid.GetText());
-    framePass->Initialize(desc);
-
-    const std::vector<HdDataSourceBaseHandle> steps { _DefaultDrawStep(
-        HdStMaterialTagTokens->defaultMaterialTag) };
-    const HdContainerDataSourceHandle pipeline =
-        HdRenderPipelineSchema::Builder()
-            .SetSkydome(HdRetainedTypedSampledDataSource<bool>::New(true))
-            .SetSteps(HdRetainedSmallVectorDataSource::New(steps.size(), steps.data()))
-            .Build();
-    _CreateSchemaTasks(*framePass, pipeline);
-
-    std::vector<std::string> names;
-    for (TaskState const& state : _GetTaskStates(*framePass->GetTaskManager()))
-    {
-        names.push_back(state.name);
-    }
-    EXPECT_EQ(names,
+    EXPECT_EQ(_GetTaskNames(*framePass->GetTaskManager()),
         (std::vector<std::string> {
             "simpleLightTask", "skydomeTask", "renderTask_defaultMaterialTag" }));
+}
+
+// Lighting without a sky dome creates the lighting and shadow tasks only.
+HVT_TEST(TestRenderPipelineTasks, lightingWithoutSkydome)
+{
+    auto testContext = TestHelpers::CreateTestContext();
+    const hvt::RenderIndexProxyPtr renderIndexProxy =
+        _CreateStormRenderer(testContext->_backend->hgiDriver());
+    hvt::FramePassPtr framePass = _CreateFramePass(renderIndexProxy, SdfPath("/schema"));
+
+    _CreateSchemaTasks(
+        *framePass, _DefaultPipeline(true, false, { HdStMaterialTagTokens->defaultMaterialTag }));
+
+    EXPECT_EQ(_GetTaskNames(*framePass->GetTaskManager()),
+        (std::vector<std::string> {
+            "simpleLightTask", "shadowTask", "renderTask_defaultMaterialTag" }));
+}
+
+// Neither lighting nor a sky dome: only the draw tasks.
+HVT_TEST(TestRenderPipelineTasks, noLightingNoSkydome)
+{
+    auto testContext = TestHelpers::CreateTestContext();
+    const hvt::RenderIndexProxyPtr renderIndexProxy =
+        _CreateStormRenderer(testContext->_backend->hgiDriver());
+    hvt::FramePassPtr framePass = _CreateFramePass(renderIndexProxy, SdfPath("/schema"));
+
+    _CreateSchemaTasks(
+        *framePass, _DefaultPipeline(false, false, { HdStMaterialTagTokens->defaultMaterialTag }));
+
+    EXPECT_EQ(_GetTaskNames(*framePass->GetTaskManager()),
+        (std::vector<std::string> { "renderTask_defaultMaterialTag" }));
+}
+
+// Compares the schema-built tasks with the Storm tasks of CreateDefaultTasks. The post-process
+// tasks, from the AOV input task on, are not described by the schema yet, so they are removed from
+// the baseline by name.
+HVT_TEST(TestRenderPipelineTasks, defaultTasks)
+{
+    auto testContext = TestHelpers::CreateTestContext();
+    const hvt::RenderIndexProxyPtr renderIndexProxy =
+        _CreateStormRenderer(testContext->_backend->hgiDriver());
+    hvt::FramePassPtr baselinePass = _CreateFramePass(renderIndexProxy, SdfPath("/baseline"));
+    hvt::FramePassPtr schemaPass   = _CreateFramePass(renderIndexProxy, SdfPath("/schema"));
+
+    // The same options on both sides: with WBOIT, CreateDefaultTasks draws volume with a plain
+    // render task, while the builder always uses the OIT volume render task.
+    const hvt::TaskCreationOptions options;
+
+    {
+        hvt::FramePass& framePass                      = *baselinePass;
+        const hvt::FnGetLayerSettings getLayerSettings = [&framePass]()
+        { return &framePass.params(); };
+        hvt::CreateDefaultTasks(framePass.GetTaskManager(), framePass.GetRenderBufferAccessor(),
+            framePass.GetLightingAccessor(), framePass.GetSelectionSettingsAccessor(),
+            getLayerSettings, options);
+    }
+
+    const TfTokenVector materialTags {
+        HdStMaterialTagTokens->defaultMaterialTag,
+        HdStMaterialTagTokens->masked,
+        HdStMaterialTagTokens->additive,
+#if defined(DRAW_ORDER)
+        HdStMaterialTagTokens->draworder,
+#endif
+        HdStMaterialTagTokens->translucent,
+        _kBoundingBoxStep,
+        HdStMaterialTagTokens->volume,
+    };
+    _CreateSchemaTasks(*schemaPass, _DefaultPipeline(true, false, materialTags), options);
+
+    // The pick task is a picking task, not an executable one, so it isn't compared.
+    const std::vector<std::string> notInSchema { "aovInputTask", "selectionTask",
+        "colorizeSelectionTask", "colorCorrectionTask", "visualizeAovTask", "presentTask" };
+
+    const auto allBaseline = _GetTaskStates(*baselinePass->GetTaskManager());
+    _Print("Baseline (CreateDefaultTasks), all tasks:", allBaseline);
+    {
+        const auto baseline = _RemoveTasks(allBaseline, notInSchema);
+        const auto schema   = _GetTaskStates(*schemaPass->GetTaskManager());
+        _Print("From the renderPipeline schema:", schema);
+        _ExpectSame(baseline, schema);
+    }
+
+    // Runtime changes: the draw mode (repr) and the roots.
+    for (hvt::FramePass* framePass : { baselinePass.get(), schemaPass.get() })
+    {
+        HdRprimCollection collection(HdTokens->geometry, HdReprSelector(HdReprTokens->wire));
+        collection.SetRootPaths({ SdfPath("/scene") });
+        framePass->params().collection = collection;
+    }
+    {
+        const auto baseline =
+            _RemoveTasks(_GetTaskStates(*baselinePass->GetTaskManager()), notInSchema);
+        const auto schema = _GetTaskStates(*schemaPass->GetTaskManager());
+        _ExpectSame(baseline, schema);
+    }
+}
+
+// One resolve task, right after the last translucent or volume draw, for the pass's transparency
+// technique.
+HVT_TEST(TestRenderPipelineTasks, resolveTasks)
+{
+    auto testContext = TestHelpers::CreateTestContext();
+    const hvt::RenderIndexProxyPtr renderIndexProxy =
+        _CreateStormRenderer(testContext->_backend->hgiDriver());
+
+    const TfToken& opaque      = HdStMaterialTagTokens->defaultMaterialTag;
+    const TfToken& translucent = HdStMaterialTagTokens->translucent;
+    const TfToken& volume      = HdStMaterialTagTokens->volume;
+    const TfToken& additive    = HdStMaterialTagTokens->additive;
+
+    const std::string opaqueTask      = "renderTask_defaultMaterialTag";
+    const std::string translucentTask = "renderTask_translucent";
+    const std::string volumeTask      = "renderTask_volume";
+    const std::string additiveTask    = "renderTask_additive";
+
+    struct Case
+    {
+        std::string name;
+        bool useWbOit;
+        TfTokenVector materialTags;
+        std::vector<std::string> tasks;
+    };
+    const std::vector<Case> cases {
+        { "opaque", false, { opaque }, { opaqueTask } },
+        { "oitTranslucent", false, { opaque, translucent, additive },
+            { opaqueTask, translucentTask, "oitResolveTask", additiveTask } },
+        { "oitVolume", false, { opaque, volume, additive },
+            { opaqueTask, volumeTask, "oitResolveTask", additiveTask } },
+        { "oitBoth", false, { opaque, translucent, volume, additive },
+            { opaqueTask, translucentTask, volumeTask, "oitResolveTask", additiveTask } },
+        { "oitBoundingBox", false, { opaque, translucent, _kBoundingBoxStep, volume },
+            { opaqueTask, translucentTask, "boundingBoxTask", volumeTask, "oitResolveTask" } },
+        { "wbOitTranslucent", true, { opaque, translucent, additive },
+            { opaqueTask, translucentTask, "wboitResolveTask", additiveTask } },
+        { "wbOitVolume", true, { opaque, volume }, { opaqueTask, volumeTask } },
+        { "wbOitBoth", true, { opaque, translucent, volume, additive },
+            { opaqueTask, translucentTask, volumeTask, "wboitResolveTask", additiveTask } },
+        { "wbOitBoundingBox", true, { opaque, translucent, _kBoundingBoxStep, volume, additive },
+            { opaqueTask, translucentTask, "boundingBoxTask", volumeTask, "wboitResolveTask",
+                additiveTask } },
+        { "noTransparencyBoundingBox", false, { opaque, _kBoundingBoxStep },
+            { opaqueTask, "boundingBoxTask" } },
+    };
+
+    for (Case const& c : cases)
+    {
+        SCOPED_TRACE(c.name);
+        hvt::FramePassPtr framePass = _CreateFramePass(renderIndexProxy, SdfPath("/" + c.name));
+        _CreateSchemaTasks(*framePass, _DefaultPipeline(false, false, c.materialTags),
+            hvt::TaskCreationOptions { c.useWbOit });
+
+        EXPECT_EQ(_GetTaskNames(*framePass->GetTaskManager()), c.tasks);
+    }
+
+    // With WBOIT, volume uses a plain render task.
+    hvt::FramePassPtr framePass = _CreateFramePass(renderIndexProxy, SdfPath("/wbOitVolumeType"));
+    _CreateSchemaTasks(
+        *framePass, _DefaultPipeline(false, false, { volume }), hvt::TaskCreationOptions { true });
+    const auto states = _GetTaskStates(*framePass->GetTaskManager());
+    ASSERT_EQ(states.size(), 1u);
+    EXPECT_EQ(states[0].type, ArchGetDemangled(typeid(HdxRenderTask)));
 }

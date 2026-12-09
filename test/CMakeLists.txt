@@ -80,6 +80,7 @@ add_executable(${_TARGET}
     tests/testVisualizeAOV.cpp
     tests/testDataSource.cpp
     tests/testPathUtils.cpp
+    tests/testRenderPipelineRendering.cpp
     tests/testRenderPipelineTasks.cpp
     tests/testWboitTask.cpp
     tests/testPageableBuffer.cpp

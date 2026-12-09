@@ -26,8 +26,8 @@ namespace HVT_NS
 {
 
 /// Creates the tasks of a render pipeline (see source/schemas/renderPipelineSchemas.py), at the end
-/// of the task list. Only draw steps are supported for now; other step types are skipped with a
-/// warning.
+/// of the task list. Only draw and bounding box steps are supported for now; other step types are
+/// skipped with a warning.
 ///
 /// On Storm, the lighting and shadow tasks come first when the pipeline has lighting, then the sky
 /// dome task when it has a sky dome (with the lighting task, which provides the dome light
@@ -35,6 +35,17 @@ namespace HVT_NS
 /// its material tag (e.g. OIT or WBOIT for translucent, depending on options), named after the
 /// material tag. Its values are recomputed at each commit by DefaultRenderTaskUpdateFn(), then
 /// overridden by the step.
+///
+/// A bounding box step creates the task CreateBoundingBoxTask() creates, with the line style of the
+/// step; the boxes stay runtime values of the task. It draws into the AOVs of the render pass
+/// state, so it needs no AOV input task.
+///
+/// When AOVs are supported and the pipeline has order-independent transparency draws, one resolve
+/// task comes right after the last translucent or volume draw step: the later steps cover the
+/// transparency, and the steps in between (e.g. bounding boxes) stay under it. It is the WBOIT
+/// resolve task when there is a WBOIT render task, or else the OIT resolve task. The options choose
+/// the technique for the whole pass, as in CreateRenderTask(): with WBOIT, volume uses a plain
+/// render task.
 ///
 /// \param taskManager The task manager to update.
 /// \param renderSettingsProvider An accessor instance for render buffer and AOV settings.

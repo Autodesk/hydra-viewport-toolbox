@@ -107,7 +107,9 @@
             draw step is described by the draw member); the other members are
             ignored. Toggling enabled is a value-only change: the step keeps its
             place in the pipeline.''',
-        SCHEMA_INCLUDES = ['{{INCLUDE_PATH}}/renderPipelineDrawSchema'],
+        SCHEMA_INCLUDES = [
+            '{{INCLUDE_PATH}}/renderPipelineDrawSchema',
+            '{{INCLUDE_PATH}}/renderPipelineBoundingBoxSchema'],
         MEMBERS = [
             ('name', T_TOKEN,
              dict(DOC = '''Unique name of the step within the pass, used to
@@ -119,6 +121,8 @@
              dict(DOC = 'Whether the step runs. Unset: enabled.')),
             ('draw', 'HdRenderPipelineDrawSchema',
              dict(DOC = 'Description of a draw step.')),
+            ('boundingBox', 'HdRenderPipelineBoundingBoxSchema',
+             dict(DOC = 'Description of a bounding box step.')),
         ],
     ),
 
@@ -160,6 +164,25 @@
         ],
         STATIC_TOKEN_DATASOURCE_BUILDERS = [
             ('blend', ['materialDefault', 'alphaOver']),
+        ],
+    ),
+
+    #--------------------------------------------------------------------------
+    # renderPipelineBoundingBox
+    dict(
+        SCHEMA_NAME = 'RenderPipelineBoundingBox',
+        SCHEMA_TOKEN = 'boundingBox',
+        DOC = '''
+            The RenderPipelineBoundingBox schema draws the bounding boxes the
+            application provides at runtime, as lines tested against the depth of
+            the steps before. The transparency of the pass (translucent and
+            volume prims) is composited over them.''',
+        MEMBERS = [
+            ('color', T_VEC4F,
+             dict(DOC = 'Color of the lines. Unset: the runtime value.')),
+            ('dashSize', T_FLOAT,
+             dict(DOC = '''Length of the dashes in pixels, 0 for solid lines.
+                           Unset: the runtime value.''')),
         ],
     ),
 ]

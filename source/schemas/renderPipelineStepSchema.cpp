@@ -60,17 +60,25 @@ HdRenderPipelineStepSchema::GetDraw() const
         HdRenderPipelineStepSchemaTokens->draw));
 }
 
+HdRenderPipelineBoundingBoxSchema
+HdRenderPipelineStepSchema::GetBoundingBox() const
+{
+    return HdRenderPipelineBoundingBoxSchema(_GetTypedDataSource<HdContainerDataSource>(
+        HdRenderPipelineStepSchemaTokens->boundingBox));
+}
+
 /*static*/
 HdContainerDataSourceHandle
 HdRenderPipelineStepSchema::BuildRetained(
         const HdTokenDataSourceHandle &name,
         const HdTokenDataSourceHandle &type,
         const HdBoolDataSourceHandle &enabled,
-        const HdContainerDataSourceHandle &draw
+        const HdContainerDataSourceHandle &draw,
+        const HdContainerDataSourceHandle &boundingBox
 )
 {
-    TfToken _names[4];
-    HdDataSourceBaseHandle _values[4];
+    TfToken _names[5];
+    HdDataSourceBaseHandle _values[5];
 
     size_t _count = 0;
 
@@ -92,6 +100,11 @@ HdRenderPipelineStepSchema::BuildRetained(
     if (draw) {
         _names[_count] = HdRenderPipelineStepSchemaTokens->draw;
         _values[_count++] = draw;
+    }
+
+    if (boundingBox) {
+        _names[_count] = HdRenderPipelineStepSchemaTokens->boundingBox;
+        _values[_count++] = boundingBox;
     }
     return HdRetainedContainerDataSource::New(_count, _names, _values);
 }
@@ -128,6 +141,14 @@ HdRenderPipelineStepSchema::Builder::SetDraw(
     return *this;
 }
 
+HdRenderPipelineStepSchema::Builder &
+HdRenderPipelineStepSchema::Builder::SetBoundingBox(
+    const HdContainerDataSourceHandle &boundingBox)
+{
+    _boundingBox = boundingBox;
+    return *this;
+}
+
 HdContainerDataSourceHandle
 HdRenderPipelineStepSchema::Builder::Build()
 {
@@ -135,7 +156,8 @@ HdRenderPipelineStepSchema::Builder::Build()
         _name,
         _type,
         _enabled,
-        _draw
+        _draw,
+        _boundingBox
     );
 } 
 

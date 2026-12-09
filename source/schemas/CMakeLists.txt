@@ -22,6 +22,7 @@ set(_SCHEMAS_INCLUDE_DIR "${_HVT_INCLUDE_DIR}/hvt/schemas")
 # NOTE: The schema classes are generated from renderPipelineSchemas.py by hdGenSchema.py; api.h,
 #       schemaTypeDefs.h and renderPipelineSchemas.h are hand-written.
 set(_SOURCE_FILES
+    "renderPipelineBoundingBoxSchema.cpp"
     "renderPipelineDrawSchema.cpp"
     "renderPipelineSchema.cpp"
     "renderPipelineStepSchema.cpp"
@@ -29,6 +30,7 @@ set(_SOURCE_FILES
 )
 set(_HEADER_FILES
     "${_SCHEMAS_INCLUDE_DIR}/api.h"
+    "${_SCHEMAS_INCLUDE_DIR}/renderPipelineBoundingBoxSchema.h"
     "${_SCHEMAS_INCLUDE_DIR}/renderPipelineDrawSchema.h"
     "${_SCHEMAS_INCLUDE_DIR}/renderPipelineSchema.h"
     "${_SCHEMAS_INCLUDE_DIR}/renderPipelineSchemas.h"

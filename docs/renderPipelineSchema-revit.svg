@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900" font-family="Helvetica, Arial, sans-serif" font-size="12">
+<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="1120" viewBox="0 0 1300 1120" font-family="Helvetica, Arial, sans-serif" font-size="12">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#4a5568"/>
@@ -14,11 +14,11 @@
     </marker>
   </defs>
 
-  <rect width="1200" height="900" fill="#ffffff"/>
+  <rect width="1300" height="1120" fill="#ffffff"/>
 
   <!-- Title -->
   <text x="20" y="32" font-size="18" font-weight="bold" fill="#1a202c">Revit viewport: one frame pass, one render pipeline</text>
-  <text x="20" y="52" fill="#4a5568">Grounded in RhViewportPipeline.cpp, RhGraphicsPipelineHelper.cpp and RhTaskCreationHelper.cpp (master)</text>
+  <text x="20" y="52" fill="#4a5568">Grounded in RhViewportPipeline.cpp, RhGraphicsPipelineHelper.cpp and RhTaskCreationHelper.cpp (master). Badges show what the schema builds today.</text>
 
   <!-- Column headers -->
   <text x="20" y="88" font-size="14" font-weight="bold" fill="#1a202c">Revit, every frame</text>
@@ -69,145 +69,282 @@
   <line x1="330" y1="175" x2="380" y2="195" stroke="#4a5568" stroke-width="1.5" marker-end="url(#arrow)"/>
   <line x1="330" y1="290" x2="380" y2="278" stroke="#4a5568" stroke-width="1.5" marker-end="url(#arrow)"/>
 
-  <!-- ===== Column C: tasks ===== -->
-  <!-- row height 22, start y=100 -->
-  <g font-size="12">
-    <!-- 1 skydome -->
-    <rect x="740" y="100" width="300" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
-    <text x="748" y="114">1  skydome (HdxSkydomeTask): clears AOVs</text>
-    <!-- 2-4 backgrounds -->
-    <rect x="740" y="122" width="300" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="748" y="136">2  image background</text>
-    <rect x="740" y="144" width="300" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="748" y="158">3  gradient background</text>
-    <rect x="740" y="166" width="300" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="748" y="180">4  sky background</text>
-    <!-- 5,6 custom -->
-    <rect x="740" y="188" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="202">5  detailBackground: test+write, opaque</text>
-    <rect x="740" y="210" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="224">6  underlay: test+write, opaque</text>
-    <!-- 7 default -->
-    <rect x="740" y="232" width="300" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="748" y="246">7  defaultMaterialTag (HVT)</text>
-    <!-- 8 DirectContext -->
-    <rect x="740" y="254" width="300" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
-    <text x="748" y="268">8  DirectContext (host task)</text>
-    <!-- 9-16 custom -->
-    <rect x="740" y="276" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="290">9  lines: test+write, opaque</text>
-    <rect x="740" y="298" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="312">10 retouched: test+write, opaque</text>
-    <rect x="740" y="320" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="334">11 foreground: test, no write</text>
-    <rect x="740" y="342" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621" stroke-dasharray="4,2"/>
-    <text x="748" y="356">12 silhouette: starts disabled</text>
-    <rect x="740" y="364" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="378">13 modelAnnotationSurface: alpha-over</text>
-    <rect x="740" y="386" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="400">14 modelAnnotation: no depth, readback</text>
-    <rect x="740" y="408" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="422">15 noDepthSurface: no depth</text>
-    <rect x="740" y="430" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="444">16 noDepth: no depth</text>
-    <!-- 17-19 HVT -->
-    <rect x="740" y="452" width="300" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="748" y="466">17 additive, draworder (HVT)</text>
-    <rect x="740" y="474" width="300" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="748" y="488">18 translucent (WBOIT or OIT)</text>
-    <rect x="740" y="496" width="300" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="748" y="510">19a volume (HVT)</text>
-    <rect x="740" y="518" width="300" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
-    <text x="748" y="532">19b detailForeground: test+write, opaque</text>
-  </g>
-  <text x="740" y="556" fill="#4a5568" font-size="11">Lighting, shadow, SSAO and post tasks are not draws (cases 2 and 7)</text>
-
-  <!-- Legend -->
-  <g font-size="11">
-    <rect x="1052" y="100" width="12" height="12" fill="#e6f0fb" stroke="#2b6cb0"/>
-    <text x="1070" y="110">inherits frame</text>
-    <text x="1070" y="124">pass collection</text>
-    <text x="1070" y="138">+ material tag</text>
-    <rect x="1052" y="152" width="12" height="12" fill="#fdeee3" stroke="#c05621"/>
-    <text x="1070" y="162">own collection:</text>
-    <text x="1070" y="176">root "/",</text>
-    <text x="1070" y="190">smoothHull</text>
-    <text x="1070" y="204">+ material tag</text>
-    <rect x="1052" y="218" width="12" height="12" fill="#edf2f7" stroke="#a0aec0"/>
-    <text x="1070" y="228">no rprim</text>
-    <text x="1070" y="242">collection</text>
-    <text x="1052" y="268" fill="#4a5568">all tasks inherit</text>
-    <text x="1052" y="282" fill="#4a5568">renderTags</text>
-  </g>
-
-  <!-- B -> C arrows -->
-  <path d="M700,200 C720,200 720,150 738,150" fill="none" stroke="#2b6cb0" stroke-width="1.5" marker-end="url(#arrowBlue)"/>
-  <path d="M700,215 C722,215 722,242 738,242" fill="none" stroke="#2b6cb0" stroke-width="1.5" marker-end="url(#arrowBlue)"/>
-  <path d="M700,230 C725,230 725,480 738,480" fill="none" stroke="#2b6cb0" stroke-width="1.5" marker-end="url(#arrowBlue)"/>
-  <path d="M700,240 C716,240 716,340 738,340" fill="none" stroke="#c05621" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowOrange)"/>
   <text x="520" y="416" fill="#c05621" font-size="11">custom draws ignore the frame pass</text>
   <text x="520" y="430" fill="#c05621" font-size="11">roots and repr (dashed)</text>
 
+  <!-- ===== Builder ===== -->
+  <rect x="370" y="450" width="330" height="322" rx="6" fill="#f0fff4" stroke="#2f855a" stroke-width="1.5"/>
+  <text x="382" y="472" font-weight="bold" fill="#22543d">CreateRenderPipelineTasks (HVT builder)</text>
+  <text x="382" y="494">1  lighting: light + shadow tasks (Storm only)</text>
+  <text x="382" y="512">2  skydome: sky dome task, before the steps</text>
+  <text x="382" y="530">3  each draw step: CreateRenderTask(tag)</text>
+  <text x="400" y="546" fill="#4a5568" font-size="11">step settings passed as the update function;</text>
+  <text x="400" y="560" fill="#4a5568" font-size="11">OIT or WBOIT from the frame pass options</text>
+  <text x="382" y="580">4  _CreateResolveTask: one resolve, right after</text>
+  <text x="400" y="596" fill="#4a5568" font-size="11">the WBOIT task, else the last OIT / OIT volume task</text>
+  <line x1="382" y1="612" x2="688" y2="612" stroke="#9ae6b4"/>
+  <text x="382" y="632" font-weight="bold" fill="#22543d">Tests</text>
+  <text x="382" y="652">TestRenderPipelineTasks (task lists)</text>
+  <text x="400" y="668" fill="#4a5568" font-size="11">revitDrawTasks, defaultTasks, resolveTasks,</text>
+  <text x="400" y="682" fill="#4a5568" font-size="11">lighting / skydome combinations</text>
+  <text x="382" y="702">TestRenderPipelineRendering (images)</text>
+  <text x="400" y="718" fill="#4a5568" font-size="11">minimal, default, skydome vs How-to baselines</text>
+  <text x="382" y="742" fill="#c05621" font-size="11">uncommitted: resolve tasks, defaultTasks,</text>
+  <text x="382" y="756" fill="#c05621" font-size="11">resolveTasks and the rendering tests</text>
+
+  <!-- ===== Column C: tasks (row i at y = 100 + 22 i) ===== -->
+  <g font-size="12">
+    <rect x="740" y="100" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="114">·  lighting (HdxSimpleLightTask)</text>
+    <rect x="740" y="122" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="136">·  shadow (HdxShadowTask)</text>
+    <rect x="740" y="144" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="158">1  skydome (HdxSkydomeTask): clears AOVs</text>
+    <rect x="740" y="166" width="340" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="748" y="180">2  image background</text>
+    <rect x="740" y="188" width="340" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="748" y="202">3  gradient background</text>
+    <rect x="740" y="210" width="340" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="748" y="224">4  sky background</text>
+    <rect x="740" y="232" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="246">5  detailBackground: test+write, opaque</text>
+    <rect x="740" y="254" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="268">6  underlay: test+write, opaque</text>
+    <rect x="740" y="276" width="340" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="748" y="290">7  defaultMaterialTag (HVT)</text>
+    <rect x="740" y="298" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="312">8  DirectContext (host task)</text>
+    <rect x="740" y="320" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="334">9  lines: test+write, opaque</text>
+    <rect x="740" y="342" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="356">10 retouched: test+write, opaque</text>
+    <rect x="740" y="364" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="378">11 foreground: test, no write</text>
+    <rect x="740" y="386" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621" stroke-dasharray="4,2"/>
+    <text x="748" y="400">12 silhouette: starts disabled</text>
+    <rect x="740" y="408" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="422">13 modelAnnotationSurface: alpha-over</text>
+    <rect x="740" y="430" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="444">14 modelAnnotation: no depth, readback</text>
+    <rect x="740" y="452" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="466">15 noDepthSurface: no depth</text>
+    <rect x="740" y="474" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="488">16 noDepth: no depth</text>
+    <rect x="740" y="496" width="340" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="748" y="510">17 additive, draworder (HVT)</text>
+    <rect x="740" y="518" width="340" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="748" y="532">18 translucent (WBOIT or OIT)</text>
+    <rect x="740" y="540" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="554">·  aovInput</text>
+    <rect x="740" y="562" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="576">·  boundingBox</text>
+    <rect x="740" y="584" width="340" height="20" rx="3" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="748" y="598">19a volume (HVT)</text>
+    <rect x="740" y="606" width="340" height="20" rx="3" fill="#fdeee3" stroke="#c05621"/>
+    <text x="748" y="620">19b detailForeground: test+write, opaque</text>
+    <rect x="740" y="628" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="642">·  wboit / oit resolve (Revit's position)</text>
+    <rect x="740" y="650" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="664">·  selection</text>
+    <rect x="740" y="672" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="686">·  SSAO</text>
+    <rect x="740" y="694" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="708">·  colorCorrection</text>
+    <rect x="740" y="716" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="730">·  visualizeAov</text>
+    <rect x="740" y="738" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="752">·  present</text>
+    <rect x="740" y="760" width="340" height="20" rx="3" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="748" y="774">·  pick</text>
+  </g>
+
+  <!-- Status badges (x 1004, w 72) -->
+  <g font-size="10" text-anchor="middle">
+    <g fill="#c6f6d5" stroke="#2f855a">
+      <rect x="1004" y="102" width="72" height="16" rx="8"/>
+      <rect x="1004" y="124" width="72" height="16" rx="8"/>
+      <rect x="1004" y="146" width="72" height="16" rx="8"/>
+      <rect x="1004" y="234" width="72" height="16" rx="8"/>
+      <rect x="1004" y="256" width="72" height="16" rx="8"/>
+      <rect x="1004" y="278" width="72" height="16" rx="8"/>
+      <rect x="1004" y="322" width="72" height="16" rx="8"/>
+      <rect x="1004" y="344" width="72" height="16" rx="8"/>
+      <rect x="1004" y="366" width="72" height="16" rx="8"/>
+      <rect x="1004" y="388" width="72" height="16" rx="8"/>
+      <rect x="1004" y="410" width="72" height="16" rx="8"/>
+      <rect x="1004" y="432" width="72" height="16" rx="8"/>
+      <rect x="1004" y="454" width="72" height="16" rx="8"/>
+      <rect x="1004" y="476" width="72" height="16" rx="8"/>
+      <rect x="1004" y="498" width="72" height="16" rx="8"/>
+      <rect x="1004" y="520" width="72" height="16" rx="8"/>
+      <rect x="1004" y="586" width="72" height="16" rx="8"/>
+      <rect x="1004" y="608" width="72" height="16" rx="8"/>
+      <rect x="1004" y="630" width="72" height="16" rx="8"/>
+    </g>
+    <g fill="#22543d">
+      <text x="1040" y="114">lighting</text>
+      <text x="1040" y="136">lighting</text>
+      <text x="1040" y="158">skydome</text>
+      <text x="1040" y="246">draw step</text>
+      <text x="1040" y="268">draw step</text>
+      <text x="1040" y="290">draw step</text>
+      <text x="1040" y="334">draw step</text>
+      <text x="1040" y="356">draw step</text>
+      <text x="1040" y="378">draw step</text>
+      <text x="1040" y="400">draw step</text>
+      <text x="1040" y="422">draw step</text>
+      <text x="1040" y="444">draw step</text>
+      <text x="1040" y="466">draw step</text>
+      <text x="1040" y="488">draw step</text>
+      <text x="1040" y="510">draw step</text>
+      <text x="1040" y="532">draw step</text>
+      <text x="1040" y="598">draw step *</text>
+      <text x="1040" y="620">draw step</text>
+      <text x="1040" y="642">moved *</text>
+    </g>
+    <g fill="#fefcbf" stroke="#b7791f">
+      <rect x="1004" y="168" width="72" height="16" rx="8"/>
+      <rect x="1004" y="190" width="72" height="16" rx="8"/>
+      <rect x="1004" y="212" width="72" height="16" rx="8"/>
+      <rect x="1004" y="300" width="72" height="16" rx="8"/>
+    </g>
+    <g fill="#744210">
+      <text x="1040" y="180">step 6</text>
+      <text x="1040" y="202">step 6</text>
+      <text x="1040" y="224">step 6</text>
+      <text x="1040" y="312">step 6</text>
+    </g>
+    <g fill="#ffffff" stroke="#718096">
+      <rect x="1004" y="542" width="72" height="16" rx="8"/>
+      <rect x="1004" y="564" width="72" height="16" rx="8"/>
+      <rect x="1004" y="652" width="72" height="16" rx="8"/>
+      <rect x="1004" y="674" width="72" height="16" rx="8"/>
+      <rect x="1004" y="696" width="72" height="16" rx="8"/>
+      <rect x="1004" y="718" width="72" height="16" rx="8"/>
+      <rect x="1004" y="740" width="72" height="16" rx="8"/>
+      <rect x="1004" y="762" width="72" height="16" rx="8"/>
+    </g>
+    <g fill="#2d3748">
+      <text x="1040" y="554">step 7</text>
+      <text x="1040" y="576">step 7</text>
+      <text x="1040" y="664">step 7</text>
+      <text x="1040" y="686">step 7</text>
+      <text x="1040" y="708">step 7</text>
+      <text x="1040" y="730">step 7</text>
+      <text x="1040" y="752">step 7</text>
+      <text x="1040" y="774">step 7</text>
+    </g>
+  </g>
+
+  <!-- Resolve: Revit position -> builder position (after translucent) -->
+  <path d="M1080,638 C1104,630 1104,546 1082,539" fill="none" stroke="#2f855a" stroke-width="1.5" marker-end="url(#arrowGreen)"/>
+  <text x="1104" y="584" fill="#2f855a" font-size="11">builder resolves</text>
+  <text x="1104" y="598" fill="#2f855a" font-size="11">right after 18</text>
+
+  <!-- Column C footnotes -->
+  <g font-size="11" fill="#4a5568">
+    <text x="740" y="800">* Revit resolves after detailForeground, which then draws under the</text>
+    <text x="740" y="814">transparency. With WBOIT, Revit's OIT volume task gets no OIT resolve;</text>
+    <text x="740" y="828">the builder makes volume a plain render task. Both are deliberate differences.</text>
+  </g>
+
+  <!-- Legend -->
+  <g font-size="11">
+    <text x="1104" y="110" font-weight="bold">prims drawn</text>
+    <rect x="1104" y="120" width="12" height="12" fill="#e6f0fb" stroke="#2b6cb0"/>
+    <text x="1122" y="130">frame pass collection</text>
+    <text x="1122" y="144">+ material tag</text>
+    <rect x="1104" y="154" width="12" height="12" fill="#fdeee3" stroke="#c05621"/>
+    <text x="1122" y="164">own collection: root "/",</text>
+    <text x="1122" y="178">smoothHull + material tag</text>
+    <rect x="1104" y="188" width="12" height="12" fill="#edf2f7" stroke="#a0aec0"/>
+    <text x="1122" y="198">no rprim collection</text>
+    <text x="1104" y="218" fill="#4a5568">all tasks inherit renderTags</text>
+
+    <text x="1104" y="250" font-weight="bold">schema coverage</text>
+    <rect x="1104" y="260" width="30" height="12" rx="6" fill="#c6f6d5" stroke="#2f855a"/>
+    <text x="1140" y="270">built from the schema</text>
+    <text x="1140" y="284" fill="#4a5568">(member that builds it)</text>
+    <rect x="1104" y="294" width="30" height="12" rx="6" fill="#fefcbf" stroke="#b7791f"/>
+    <text x="1140" y="304">host step, workplan 6</text>
+    <rect x="1104" y="314" width="30" height="12" rx="6" fill="#ffffff" stroke="#718096"/>
+    <text x="1140" y="324">post-process, workplan 7</text>
+  </g>
+
+  <!-- B -> C arrows -->
+  <path d="M700,200 C720,200 720,176 738,176" fill="none" stroke="#2b6cb0" stroke-width="1.5" marker-end="url(#arrowBlue)"/>
+  <path d="M700,215 C722,215 722,286 738,286" fill="none" stroke="#2b6cb0" stroke-width="1.5" marker-end="url(#arrowBlue)"/>
+  <path d="M700,230 C725,230 725,528 738,528" fill="none" stroke="#2b6cb0" stroke-width="1.5" marker-end="url(#arrowBlue)"/>
+  <path d="M700,240 C716,240 716,330 738,330" fill="none" stroke="#c05621" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowOrange)"/>
+
+  <!-- Builder -> tasks -->
+  <line x1="700" y1="580" x2="736" y2="580" stroke="#2f855a" stroke-width="2" marker-end="url(#arrowGreen)"/>
+
   <!-- ===== Bottom: schema ===== -->
-  <rect x="20" y="580" width="1160" height="300" rx="8" fill="#f0fff4" stroke="#2f855a" stroke-width="1.5"/>
-  <text x="34" y="604" font-size="14" font-weight="bold" fill="#22543d">Proposed schema (compiled into that FramePass)</text>
+  <rect x="20" y="838" width="1260" height="262" rx="8" fill="#f0fff4" stroke="#2f855a" stroke-width="1.5"/>
+  <text x="34" y="862" font-size="14" font-weight="bold" fill="#22543d">Schema (HdRenderPipelineSchema), compiled into that FramePass by the builder</text>
 
   <!-- renderPipelines -->
-  <rect x="40" y="622" width="220" height="90" rx="6" fill="#ffffff" stroke="#2f855a"/>
-  <text x="52" y="644" font-weight="bold">renderPipelines</text>
-  <text x="52" y="664">key: frame pass name</text>
-  <text x="64" y="682" fill="#4a5568">TaskController</text>
-  <text x="52" y="702" fill="#4a5568" font-size="11">(not the collection name, geometry)</text>
+  <rect x="40" y="880" width="220" height="90" rx="6" fill="#ffffff" stroke="#2f855a"/>
+  <text x="52" y="902" font-weight="bold">renderPipelines</text>
+  <text x="52" y="922">key: frame pass name</text>
+  <text x="64" y="940" fill="#4a5568">TaskController</text>
+  <text x="52" y="960" fill="#4a5568" font-size="11">(not the collection name, geometry)</text>
 
   <!-- renderPipeline -->
-  <rect x="300" y="622" width="260" height="170" rx="6" fill="#ffffff" stroke="#2f855a"/>
-  <text x="312" y="644" font-weight="bold">renderPipeline</text>
-  <text x="312" y="664">role: main | overlay</text>
-  <text x="312" y="682">rootPaths: default collection roots</text>
-  <text x="312" y="700">aovs</text>
-  <text x="312" y="718">steps[]: execution order</text>
-  <text x="312" y="742" fill="#9b2c2c" text-decoration="line-through">excludePaths</text>
-  <text x="312" y="760" fill="#9b2c2c" text-decoration="line-through">renderTags</text>
-  <text x="400" y="760" fill="#4a5568" font-size="11">from frame pass params</text>
-  <text x="312" y="780" fill="#4a5568" font-size="11">includePaths renamed rootPaths</text>
+  <rect x="300" y="880" width="260" height="206" rx="6" fill="#ffffff" stroke="#2f855a"/>
+  <text x="312" y="902" font-weight="bold">renderPipeline</text>
+  <text x="312" y="922">role: main | overlay</text>
+  <text x="312" y="940">rootPaths: default collection roots</text>
+  <text x="312" y="958">aovs</text>
+  <text x="312" y="976">lighting: light + shadow tasks</text>
+  <text x="312" y="994">skydome: background before steps</text>
+  <text x="312" y="1012">steps[]: execution order</text>
+  <text x="312" y="1036" fill="#9b2c2c" text-decoration="line-through">excludePaths</text>
+  <text x="312" y="1054" fill="#9b2c2c" text-decoration="line-through">renderTags</text>
+  <text x="400" y="1054" fill="#4a5568" font-size="11">from frame pass params</text>
+  <text x="312" y="1074" fill="#4a5568" font-size="11">includePaths renamed rootPaths</text>
 
   <!-- step -->
-  <rect x="600" y="622" width="200" height="110" rx="6" fill="#ffffff" stroke="#2f855a"/>
-  <text x="612" y="644" font-weight="bold">renderPipelineStep</text>
-  <text x="612" y="664">name</text>
-  <text x="612" y="682">type: draw | …</text>
-  <text x="612" y="700">enabled (silhouette: off)</text>
-  <text x="612" y="718">draw</text>
+  <rect x="600" y="880" width="200" height="110" rx="6" fill="#ffffff" stroke="#2f855a"/>
+  <text x="612" y="902" font-weight="bold">renderPipelineStep</text>
+  <text x="612" y="922">name</text>
+  <text x="612" y="940">type: draw (host: step 6)</text>
+  <text x="612" y="958">enabled (silhouette: off)</text>
+  <text x="612" y="976">draw</text>
 
   <!-- draw -->
-  <rect x="840" y="622" width="320" height="200" rx="6" fill="#ffffff" stroke="#2f855a"/>
-  <text x="852" y="644" font-weight="bold">renderPipelineDraw</text>
-  <text x="852" y="664">materialTag</text>
-  <text x="852" y="682">rootPaths: override, e.g. "/"</text>
-  <text x="852" y="700">repr: override, e.g. smoothHull</text>
-  <text x="852" y="718">depthTest, depthWrite</text>
-  <text x="852" y="736">depthReadback (modelAnnotation)</text>
-  <text x="852" y="754">blend: materialDefault | alphaOver</text>
-  <text x="852" y="772">enableLighting</text>
-  <text x="852" y="796" fill="#4a5568" font-size="11">unset fields inherit the frame pass</text>
-  <text x="852" y="810" fill="#4a5568" font-size="11">collection and material tag defaults</text>
+  <rect x="840" y="880" width="320" height="200" rx="6" fill="#ffffff" stroke="#2f855a"/>
+  <text x="852" y="902" font-weight="bold">renderPipelineDraw</text>
+  <text x="852" y="922">materialTag</text>
+  <text x="852" y="940">rootPaths: override, e.g. "/"</text>
+  <text x="852" y="958">repr: override, e.g. smoothHull</text>
+  <text x="852" y="976">depthTest, depthWrite</text>
+  <text x="852" y="994">depthReadback (modelAnnotation)</text>
+  <text x="852" y="1012">blend: materialDefault | alphaOver</text>
+  <text x="852" y="1030">enableLighting</text>
+  <text x="852" y="1054" fill="#4a5568" font-size="11">unset fields inherit the frame pass</text>
+  <text x="852" y="1068" fill="#4a5568" font-size="11">collection and material tag defaults</text>
 
   <!-- schema internal arrows -->
-  <line x1="260" y1="667" x2="298" y2="667" stroke="#2f855a" stroke-width="1.5" marker-end="url(#arrowGreen)"/>
-  <line x1="560" y1="718" x2="598" y2="700" stroke="#2f855a" stroke-width="1.5" marker-end="url(#arrowGreen)"/>
-  <line x1="800" y1="714" x2="838" y2="700" stroke="#2f855a" stroke-width="1.5" marker-end="url(#arrowGreen)"/>
-  <text x="566" y="706" fill="#2f855a" font-size="11">n</text>
+  <line x1="260" y1="925" x2="298" y2="925" stroke="#2f855a" stroke-width="1.5" marker-end="url(#arrowGreen)"/>
+  <line x1="560" y1="1008" x2="598" y2="958" stroke="#2f855a" stroke-width="1.5" marker-end="url(#arrowGreen)"/>
+  <line x1="800" y1="972" x2="838" y2="958" stroke="#2f855a" stroke-width="1.5" marker-end="url(#arrowGreen)"/>
+  <text x="566" y="980" fill="#2f855a" font-size="11">n</text>
 
   <!-- schema -> runtime arrows -->
-  <path d="M330,622 C260,540 180,460 180,398" fill="none" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowGreen)"/>
-  <text x="40" y="470" fill="#2f855a" font-size="11">role = main replaces</text>
-  <text x="40" y="484" fill="#2f855a" font-size="11">the root-prefix guess</text>
+  <path d="M330,880 C260,720 180,520 180,398" fill="none" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowGreen)"/>
+  <text x="40" y="600" fill="#2f855a" font-size="11">role = main replaces</text>
+  <text x="40" y="614" fill="#2f855a" font-size="11">the root-prefix guess</text>
 
-  <path d="M470,622 C490,520 480,320 500,250" fill="none" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowGreen)"/>
-  <text x="404" y="470" fill="#2f855a" font-size="11">default roots;</text>
-  <text x="404" y="484" fill="#2f855a" font-size="11">app replaces per frame</text>
+  <path d="M400,880 C350,800 345,300 368,232" fill="none" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowGreen)"/>
+  <text x="220" y="780" fill="#2f855a" font-size="11">default roots;</text>
+  <text x="220" y="794" fill="#2f855a" font-size="11">app replaces per frame</text>
 
-  <path d="M1000,622 C1000,600 1080,580 1042,540" fill="none" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowGreen)"/>
-  <text x="1060" y="600" fill="#2f855a" font-size="11">one draw step</text>
-  <text x="1060" y="614" fill="#2f855a" font-size="11">per task row</text>
+  <line x1="480" y1="880" x2="480" y2="776" stroke="#2f855a" stroke-width="2" marker-end="url(#arrowGreen)"/>
+  <text x="488" y="810" fill="#2f855a" font-size="11">read by</text>
+
+  <path d="M1170,880 C1170,860 1120,820 1082,784" fill="none" stroke="#2f855a" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#arrowGreen)"/>
+  <text x="1176" y="856" fill="#2f855a" font-size="11">one draw step</text>
+  <text x="1176" y="870" fill="#2f855a" font-size="11">per task row</text>
 </svg>

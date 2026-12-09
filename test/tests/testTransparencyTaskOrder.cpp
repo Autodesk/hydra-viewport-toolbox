@@ -13,8 +13,8 @@
 // limitations under the License.
 
 // Renders an opaque and a translucent rectangle, with a VDB volume or a bounding box in between,
-// with the default tasks, to validate the order of the volume, transparency resolve, AOV input and
-// bounding box tasks.
+// with the default tasks or the tasks of a render pipeline schema, to validate the order of the
+// volume, transparency resolve, AOV input and bounding box tasks.
 
 #ifdef __APPLE__
     #include "TargetConditionals.h"
@@ -23,9 +23,12 @@
 #include <RenderingFramework/TestContextCreator.h>
 
 #include <hvt/engine/framePass.h>
+#include <hvt/engine/renderPipelineTasks.h>
+#include <hvt/engine/taskCreationHelpers.h>
 #include <hvt/engine/taskManager.h>
 #include <hvt/engine/taskUtils.h>
 #include <hvt/engine/viewportEngine.h>
+#include <hvt/schemas/renderPipelineSchemas.h>
 #include <hvt/tasks/boundingBoxTask.h>
 #include <hvt/tasks/oitVolumeRenderTask.h>
 
@@ -35,6 +38,7 @@
 #include <pxr/base/gf/range3d.h>
 #include <pxr/base/plug/registry.h>
 #include <pxr/base/tf/errorMark.h>
+#include <pxr/imaging/hd/retainedDataSource.h>
 #include <pxr/imaging/hdSt/tokens.h>
 #include <pxr/imaging/hdx/boundingBoxTask.h>
 #include <pxr/imaging/hdx/tokens.h>
@@ -44,6 +48,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <RenderingFramework/TestFlags.h>
 
@@ -62,9 +67,63 @@ bool _HasOpenVDB()
 const GfVec4f kBBoxColor { 1.0f, 1.0f, 0.0f, 1.0f };
 constexpr float kBBoxDashSize = 0.0f;
 
-// Creates a Storm render index for the stage, and a frame pass with the default tasks.
+// The lit draws of the test scenes, with a bounding box step after the translucent draw.
+HdContainerDataSourceHandle _BoundingBoxPipeline()
+{
+    auto drawStep = [](TfToken const& materialTag)
+    {
+        return HdRenderPipelineStepSchema::Builder()
+            .SetType(HdRetainedTypedSampledDataSource<TfToken>::New(
+                HdRenderPipelineStepSchemaTokens->draw))
+            .SetDraw(HdRenderPipelineDrawSchema::Builder()
+                    .SetMaterialTag(HdRetainedTypedSampledDataSource<TfToken>::New(materialTag))
+                    .Build())
+            .Build();
+    };
+
+    const std::vector<HdDataSourceBaseHandle> steps {
+        drawStep(HdStMaterialTagTokens->defaultMaterialTag),
+        drawStep(HdStMaterialTagTokens->translucent),
+        HdRenderPipelineStepSchema::Builder()
+            .SetType(HdRetainedTypedSampledDataSource<TfToken>::New(
+                HdRenderPipelineStepSchemaTokens->boundingBox))
+            .SetBoundingBox(HdRenderPipelineBoundingBoxSchema::Builder()
+                    .SetColor(HdRetainedTypedSampledDataSource<GfVec4f>::New(kBBoxColor))
+                    .SetDashSize(HdRetainedTypedSampledDataSource<float>::New(kBBoxDashSize))
+                    .Build())
+            .Build(),
+        drawStep(HdStMaterialTagTokens->volume),
+    };
+
+    return HdRenderPipelineSchema::Builder()
+        .SetLighting(HdRetainedTypedSampledDataSource<bool>::New(true))
+        .SetSteps(HdRetainedSmallVectorDataSource::New(steps.size(), steps.data()))
+        .Build();
+}
+
+// Creates the tasks of _BoundingBoxPipeline(), then the screen space tasks of the default tasks.
+void _CreateSchemaTasks(hvt::FramePass& framePass, hvt::TaskCreationOptions const& options)
+{
+    hvt::TaskManagerPtr& taskManager               = framePass.GetTaskManager();
+    const auto renderSettings                      = framePass.GetRenderBufferAccessor();
+    const auto selectionSettings                   = framePass.GetSelectionSettingsAccessor();
+    const hvt::FnGetLayerSettings getLayerSettings = [&framePass]() { return &framePass.params(); };
+
+    hvt::CreateRenderPipelineTasks(taskManager, renderSettings, framePass.GetLightingAccessor(),
+        getLayerSettings, HdRenderPipelineSchema(_BoundingBoxPipeline()), options);
+
+    hvt::CreateAovInputTask(taskManager, renderSettings);
+    hvt::CreateSelectionTask(taskManager, selectionSettings);
+    hvt::CreateColorizeSelectionTask(taskManager, selectionSettings);
+    hvt::CreateColorCorrectionTask(taskManager, renderSettings, getLayerSettings);
+    hvt::CreateVisualizeAovTask(taskManager, renderSettings);
+    hvt::CreatePresentTask(taskManager, renderSettings, getLayerSettings);
+}
+
+// Creates a Storm render index for the stage, and a frame pass with the default tasks or the
+// tasks of _BoundingBoxPipeline().
 hvt::FramePassPtr _CreateFramePass(TestHelpers::TestContext& context, TestHelpers::TestStage& stage,
-    bool useWbOit, hvt::RenderIndexProxyPtr& renderIndex)
+    bool useWbOit, hvt::RenderIndexProxyPtr& renderIndex, bool useSchema = false)
 {
     hvt::RendererDescriptor renderDesc;
     renderDesc.hgiDriver    = &context._backend->hgiDriver();
@@ -79,19 +138,28 @@ hvt::FramePassPtr _CreateFramePass(TestHelpers::TestContext& context, TestHelper
     passDesc.uid                          = SdfPath("/FramePass");
     passDesc.taskCreationOptions.useWbOit = useWbOit;
 
-    return hvt::ViewportEngine::CreateFramePass(passDesc);
+    if (!useSchema)
+    {
+        return hvt::ViewportEngine::CreateFramePass(passDesc);
+    }
+
+    auto framePass = std::make_unique<hvt::FramePass>(passDesc.uid.GetText());
+    framePass->Initialize(passDesc);
+    _CreateSchemaTasks(*framePass, passDesc.taskCreationOptions);
+    return framePass;
 }
 
-// Renders the scene with the default tasks, optionally drawing a bounding box between the
-// rectangles.
+// Renders the scene with the default tasks or the tasks of _BoundingBoxPipeline(), optionally
+// drawing a bounding box between the rectangles.
 void _Render(TestHelpers::TestContext& context, std::string const& sceneName, bool useWbOit,
-    bool drawBBox, int frameCount = 10)
+    bool drawBBox, int frameCount = 10, bool useSchema = false)
 {
     TestHelpers::TestStage stage(context._backend);
     ASSERT_TRUE(stage.open(TestHelpers::ResolveAssetPath(sceneName).string()));
 
     hvt::RenderIndexProxyPtr renderIndex;
-    hvt::FramePassPtr framePass = _CreateFramePass(context, stage, useWbOit, renderIndex);
+    hvt::FramePassPtr framePass =
+        _CreateFramePass(context, stage, useWbOit, renderIndex, useSchema);
 
     if (drawBBox)
     {
@@ -102,9 +170,17 @@ void _Render(TestHelpers::TestContext& context, std::string const& sceneName, bo
         // The extent of the volume in translucent_volume.usda.
         HdxBoundingBoxTaskParams params =
             taskManager->GetTaskValue(bboxTask, HdTokens->params).Get<HdxBoundingBoxTaskParams>();
-        params.bboxes   = { GfBBox3d(GfRange3d(GfVec3d(-4, -4, -3), GfVec3d(4, 4, 3))) };
-        params.color    = kBBoxColor;
-        params.dashSize = kBBoxDashSize;
+        params.bboxes = { GfBBox3d(GfRange3d(GfVec3d(-4, -4, -3), GfVec3d(4, 4, 3))) };
+        if (useSchema)
+        {
+            EXPECT_EQ(params.color, kBBoxColor);
+            EXPECT_EQ(params.dashSize, kBBoxDashSize);
+        }
+        else
+        {
+            params.color    = kBBoxColor;
+            params.dashSize = kBBoxDashSize;
+        }
         taskManager->SetTaskValue(bboxTask, HdTokens->params, VtValue(params));
     }
 
@@ -226,4 +302,20 @@ HVT_TEST(TestTransparencyTaskOrder, oitBoundingBoxFirstFrame)
     auto context = TestHelpers::CreateTestContext();
     _Render(*context, "usd/translucent_quads.usda", false, true, 1);
     ASSERT_TRUE(context->validateImages(computedImageName, "oitBoundingBox"));
+}
+
+// The same pipeline from the schema: the bounding box step comes before the volume, and the
+// builder adds the resolve task after the last step.
+HVT_TEST(TestTransparencyTaskOrder, oitBoundingBoxSchema)
+{
+    auto context = TestHelpers::CreateTestContext();
+    _Render(*context, "usd/translucent_quads.usda", false, true, 1, true);
+    ASSERT_TRUE(context->validateImages(computedImageName, "oitBoundingBox"));
+}
+
+HVT_TEST(TestTransparencyTaskOrder, wbOitBoundingBoxSchema)
+{
+    auto context = TestHelpers::CreateTestContext();
+    _Render(*context, "usd/translucent_quads.usda", true, true, 1, true);
+    ASSERT_TRUE(context->validateImages(computedImageName, "wbOitBoundingBox"));
 }
