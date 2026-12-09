@@ -1,0 +1,28 @@
+#usda 1.0
+(
+    doc = """A VDB volume between the rectangles of translucent_quads.usda, to test the order of
+the volume, transparency resolve and AOV input tasks. smoke_000002.vdb comes from the OpenUSD test
+data (testUsdImagingGLVdbVolume)."""
+    subLayers = [
+        @translucent_quads.usda@
+    ]
+)
+
+over Xform "Root"
+{
+    # Volume, centered at the origin: its extent is (-4, -4, -3) to (4, 4, 3) once rotated
+    def Volume "Smoke"
+    {
+        float3[] extent = [(-4, -3, 0), (4, 3, 8)]
+        rel field:density = </Root/Smoke/Density>
+        double3 xformOp:translate = (0, -4, 0)
+        float xformOp:rotateX = -90
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX"]
+
+        def OpenVDBAsset "Density"
+        {
+            token fieldName = "density"
+            asset filePath = @smoke_000002.vdb@
+        }
+    }
+}

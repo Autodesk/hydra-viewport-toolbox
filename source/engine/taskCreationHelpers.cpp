@@ -16,6 +16,7 @@
 
 #include <hvt/engine/taskUtils.h>
 #include <hvt/tasks/aovInputTask.h>
+#include <hvt/tasks/boundingBoxTask.h>
 #include <hvt/tasks/flashPickTask.h>
 #include <hvt/tasks/visualizeAovTask.h>
 #include <hvt/tasks/wboitRenderTask.h>
@@ -286,10 +287,10 @@ std::tuple<SdfPathVector, SdfPathVector> CreateDefaultTasks(TaskManagerPtr& task
         renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
             getLayerSettings, HdStMaterialTagTokens->translucent, options));
 
+        // The bounding boxes stay under the transparency: the resolve composites the translucent
+        // geometry and the volumes over them.
         if (renderSettingsProvider.lock()->IsAovSupported())
         {
-            taskIds.push_back(CreateAovInputTask(taskManager, renderSettingsProvider));
-
             taskIds.push_back(CreateBoundingBoxTask(taskManager, renderSettingsProvider));
         }
 
@@ -306,6 +307,9 @@ std::tuple<SdfPathVector, SdfPathVector> CreateDefaultTasks(TaskManagerPtr& task
             {
                 taskIds.push_back(CreateOitResolveTask(taskManager, renderSettingsProvider));
             }
+
+            // The screen space tasks read the AOV textures this task publishes.
+            taskIds.push_back(CreateAovInputTask(taskManager, renderSettingsProvider));
 
             if (!isWebGPUDriverEnabled)
             {
@@ -733,7 +737,7 @@ SdfPath CreateBoundingBoxTask(
         }
     };
 
-    return taskManager->AddTask<HdxBoundingBoxTask>(
+    return taskManager->AddTask<BoundingBoxTask>(
         _tokens->boundingBoxTask, HdxBoundingBoxTaskParams(), fnCommit);
 }
 

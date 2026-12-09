@@ -22,6 +22,7 @@ set(_TASKS_INCLUDE_DIR "${_HVT_INCLUDE_DIR}/hvt/tasks")
 set(_SOURCE_FILES
     "aovInputTask.cpp"
     "blurTask.cpp"
+    "boundingBoxTask.cpp"
     "composeTask.cpp"
     "flashPickTask.cpp"
     "fxaaTask.cpp"
@@ -31,6 +32,7 @@ set(_SOURCE_FILES
     "outline/outlinePrimIdResolver.cpp"
     "outline/outlinePrimIdsTask.cpp"
     "pickViewParams.cpp"
+    "renderPassAovs.cpp"
     "resources.cpp"
     "screenSpaceKernelEffect.cpp"
     "ssaoTask.cpp"
@@ -43,6 +45,7 @@ set(_HEADER_FILES
     "${_TASKS_INCLUDE_DIR}/ambientOcclusion.h"
     "${_TASKS_INCLUDE_DIR}/aovInputTask.h"
     "${_TASKS_INCLUDE_DIR}/blurTask.h"
+    "${_TASKS_INCLUDE_DIR}/boundingBoxTask.h"
     "${_TASKS_INCLUDE_DIR}/composeTask.h"
     "${_TASKS_INCLUDE_DIR}/flashPickTask.h"
     "${_TASKS_INCLUDE_DIR}/fxaaTask.h"
@@ -63,6 +66,7 @@ set(_PRIVATE_HEADER_FILES
     "outline/outlineFlashTags.h"
     "outline/outlinePrimIdResolver.h"
     "outline/outlineTextureNames.h"
+    "renderPassAovs.h"
     "wboitTokens.h"
 )
 
