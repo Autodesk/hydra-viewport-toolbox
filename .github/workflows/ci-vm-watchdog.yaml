@@ -1,0 +1,68 @@
+name: CI GPU VM Watchdog
+
+# Safety net for the single self-hosted GPU VM used by ci-test.yaml:
+# - a queued "CI Tests & Coverage" run with the VM deallocated would wait
+#   forever (a "Re-run failed jobs" does not re-run the successful start-vm),
+#   so start the VM when work is waiting on it;
+# - a running VM with no active or queued run is a leak (e.g. a failed run
+#   left it up for a re-run that never came), so deallocate it.
+
+on:
+  schedule:
+    - cron: "13,43 * * * *" # twice an hour, off the busy :00/:30 marks
+  workflow_dispatch:
+
+jobs:
+  watchdog:
+    name: Reconcile GPU VM state
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+      actions: read
+    steps:
+      - name: Azure Login
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Reconcile VM state
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          state=$(az vm show --show-details --resource-group agp-rg-image-service \
+            --name AGP-U24T4-GPU-VM --query powerState -o tsv)
+          active=$(gh run list --workflow ci-test.yaml --status in_progress \
+            --json databaseId --jq 'length' 2>/dev/null)
+          queued=$(gh run list --workflow ci-test.yaml --status queued \
+            --json databaseId --jq 'length' 2>/dev/null)
+          echo "VM state: $state; active runs: ${active:-?}; queued runs: ${queued:-?}"
+
+          # If the run-list check cannot run, do nothing: a wrong guess here
+          # either burns GPU hours or kills a queued run's only runner.
+          if [ -z "$active" ] || [ -z "$queued" ]; then
+            echo "Cannot determine active/queued runs; leaving the VM alone."
+            exit 0
+          fi
+
+          if [ "$active" -gt 0 ] || [ "$queued" -gt 0 ]; then
+            # Work is waiting on the VM: make sure it is running.
+            if [ "$state" == "VM deallocated" ] || [ "$state" == "VM stopped" ]; then
+              echo "Runs active or queued but VM is $state; starting it."
+              az vm start --resource-group agp-rg-image-service --name AGP-U24T4-GPU-VM
+            else
+              echo "Runs active or queued and VM is $state; nothing to do."
+            fi
+            exit 0
+          fi
+
+          # No work: a running VM is a leak.
+          if [ "$state" == "VM running" ]; then
+            echo "No runs active or queued; deallocating the idle GPU VM."
+            az vm deallocate --resource-group agp-rg-image-service --name AGP-U24T4-GPU-VM
+          else
+            echo "No runs active or queued and VM is $state; nothing to do."
+          fi

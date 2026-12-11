@@ -50,6 +50,18 @@ jobs:
     - name: Install dependencies (Linux only)
       if: runner.os == 'Linux'
       run: |
+        # Boot-time unattended-upgrades can hold the dpkg lock well past the
+        # apt lock timeout below (a security-update batch held it for the
+        # full 600s and failed the run with exit 100). Wait for it to finish
+        # instead of racing it to the timeout. The GPU VM has auto-upgrades
+        # disabled at the node level; this loop also covers a rebuilt node
+        # and any other long apt holder.
+        i=0
+        while pgrep -x unattended-upgr > /dev/null && [ "$i" -lt 180 ]; do
+          echo "Waiting for unattended-upgrades to release the dpkg lock ($((i * 10))s)"
+          sleep 10
+          i=$((i + 1))
+        done
         # Self-heal an interrupted dpkg before apt runs: the self-hosted GPU
         # runner can be deallocated mid-install, which leaves dpkg in a broken
         # state and fails every subsequent run at this step (exit 100).

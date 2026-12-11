@@ -84,10 +84,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # On a failed or cancelled tests job, leave the VM running: a
+          # "Re-run failed jobs" does not re-run the successful start-vm, so
+          # deallocating here would leave the re-run queued forever with no
+          # runner. The ci-vm-watchdog workflow deallocates the VM if no
+          # re-run comes.
+          if [ "${{ needs.tests.result }}" != "success" ] && [ "${{ needs.tests.result }}" != "skipped" ]; then
+            echo "tests result: ${{ needs.tests.result }}; leaving the GPU VM running for a re-run."
+            exit 0
+          fi
           # Deallocate only when no other run of this workflow is active or
           # queued: another run may be using (or about to use) the same VM,
           # and its own stop-vm deallocates when done. If this check cannot
-          # run, skip: the in-guest idle watchdog is the safety net.
+          # run, skip: the ci-vm-watchdog workflow is the safety net.
           active=$(gh run list --workflow ci-test.yaml --status in_progress \
             --json databaseId \
             --jq "[.[] | select(.databaseId != ${{ github.run_id }})] | length" 2>/dev/null)
