@@ -36,19 +36,15 @@
       "description": "Build USD with HgiVulkan",
       "dependencies": [
         {
-          "name": "vulkan-loader",
+          "name": "hydra-viewport-toolbox",
           "features": [
-            "xlib"
-          ],
-          "platform": "linux"
+            "usd-minimal"
+          ]
         },
         {
           "name": "usd",
           "default-features": false,
           "features": [
-            "materialx",
-            "openimageio",
-            "imaging",
             "vulkan"
           ]
         }
@@ -59,7 +55,7 @@
   "overrides": [
     {
       "name": "usd",
-      "version": "26.8"
+      "version": "26.11.1"
     },
     {
       "name": "gtest",
@@ -74,7 +70,7 @@
       "version": "1.9.5"
     }
   ],
-  "builtin-baseline": "6c409c8aead7de1e69cb9ddc7ef9648c9463352a",
+  "builtin-baseline": "4a69b16c872362bec1e562caa0f2e512107be89d",
   "license": "Apache-2.0",
   "homepage": "https://github.com/Autodesk/hydra-viewport-toolbox"
 }
