@@ -184,7 +184,8 @@ HVT_API extern PXR_NS::SdfPath CreateFlashPickTask(TaskManagerPtr& taskManager,
     SelectionSettingsProviderWeakPtr const& selectionSettingsProvider,
     FnGetLayerSettings const& getLayerSettings);
 
-/// Creates the bounding box task.
+/// Creates the bounding box task. With Storm, it draws into the AOVs of the render pass state, so
+/// it can come before the AOV input task (see BoundingBoxTask).
 /// \param taskManager The task manager to update.
 /// \param renderSettingsProvider An accessor instance for render buffer and AOV settings.
 /// \return The task unique identifier.
@@ -207,18 +208,6 @@ HVT_API extern PXR_NS::SdfPath CreatePresentTask(TaskManagerPtr& taskManager,
     RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
     FnGetLayerSettings const& getLayerSettings);
 
-/// Creates the render task.
-/// \param taskManager The task manager to update.
-/// \param renderSettingsProvider An accessor instance for render buffer and AOV settings.
-/// \param getLayerSettings Callback for accessing the layer settings.
-/// \param materialTag The material tag associated with the render task.
-/// \param options Controls which transparency technique to use.
-/// \return The task unique identifier.
-HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
-    RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
-    FnGetLayerSettings const& getLayerSettings, PXR_NS::TfToken const& materialTag,
-    TaskCreationOptions const& options = {});
-
 /// Creates the sky dome task.
 /// \param taskManager The task manager to update.
 /// \param renderSettingsProvider An accessor instance for render buffer and AOV settings.
@@ -240,6 +229,22 @@ HVT_API extern RenderTaskData DefaultRenderTaskUpdateFn(
 
 using FnRenderTaskUpdate =
     std::function<RenderTaskData(RenderBufferSettingsProvider*, UpdateRenderTaskFnInput const&)>;
+
+/// Creates the render task, choosing the task type from the material tag (e.g. OIT or WBOIT for
+/// translucent, depending on options).
+/// \param taskManager The task manager to update.
+/// \param renderSettingsProvider An accessor instance for render buffer and AOV settings.
+/// \param getLayerSettings Callback for accessing the layer settings.
+/// \param materialTag The material tag associated with the render task.
+/// \param options Controls which transparency technique to use.
+/// \param updateRenderTaskFn The callback used for updating the render task parameters, collection
+/// and render tags.
+/// \return The task unique identifier.
+HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
+    RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
+    FnGetLayerSettings const& getLayerSettings, PXR_NS::TfToken const& materialTag,
+    TaskCreationOptions const& options           = {},
+    FnRenderTaskUpdate const& updateRenderTaskFn = DefaultRenderTaskUpdateFn);
 
 /// Creates the render task.
 /// \param renderSettingsWeakPtr A weak pointer to the render buffer settings provider.

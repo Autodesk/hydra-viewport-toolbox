@@ -16,7 +16,9 @@
 
 #include <hvt/engine/taskUtils.h>
 #include <hvt/tasks/aovInputTask.h>
+#include <hvt/tasks/boundingBoxTask.h>
 #include <hvt/tasks/flashPickTask.h>
+#include <hvt/tasks/oitVolumeRenderTask.h>
 #include <hvt/tasks/visualizeAovTask.h>
 #include <hvt/tasks/wboitRenderTask.h>
 #include <hvt/tasks/wboitResolveTask.h>
@@ -41,7 +43,6 @@
 #include <pxr/imaging/hdx/colorizeSelectionTask.h>
 #include <pxr/imaging/hdx/oitRenderTask.h>
 #include <pxr/imaging/hdx/oitResolveTask.h>
-#include <pxr/imaging/hdx/oitVolumeRenderTask.h>
 #include <pxr/imaging/hdx/pickFromRenderBufferTask.h>
 #include <pxr/imaging/hdx/pickTask.h>
 #include <pxr/imaging/hdx/presentTask.h>
@@ -286,10 +287,10 @@ std::tuple<SdfPathVector, SdfPathVector> CreateDefaultTasks(TaskManagerPtr& task
         renderTaskIds.push_back(CreateRenderTask(taskManager, renderSettingsProvider,
             getLayerSettings, HdStMaterialTagTokens->translucent, options));
 
+        // The bounding boxes stay under the transparency: the resolve composites the translucent
+        // geometry and the volumes over them.
         if (renderSettingsProvider.lock()->IsAovSupported())
         {
-            taskIds.push_back(CreateAovInputTask(taskManager, renderSettingsProvider));
-
             taskIds.push_back(CreateBoundingBoxTask(taskManager, renderSettingsProvider));
         }
 
@@ -306,6 +307,9 @@ std::tuple<SdfPathVector, SdfPathVector> CreateDefaultTasks(TaskManagerPtr& task
             {
                 taskIds.push_back(CreateOitResolveTask(taskManager, renderSettingsProvider));
             }
+
+            // The screen space tasks read the AOV textures this task publishes.
+            taskIds.push_back(CreateAovInputTask(taskManager, renderSettingsProvider));
 
             if (!isWebGPUDriverEnabled)
             {
@@ -733,7 +737,7 @@ SdfPath CreateBoundingBoxTask(
         }
     };
 
-    return taskManager->AddTask<HdxBoundingBoxTask>(
+    return taskManager->AddTask<BoundingBoxTask>(
         _tokens->boundingBoxTask, HdxBoundingBoxTaskParams(), fnCommit);
 }
 
@@ -821,7 +825,7 @@ SdfPath CreatePresentTask(TaskManagerPtr& taskManager,
 HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
     RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
     FnGetLayerSettings const& getLayerSettings, PXR_NS::TfToken const& materialTag,
-    TaskCreationOptions const& options)
+    TaskCreationOptions const& options, FnRenderTaskUpdate const& updateRenderTaskFn)
 {
     UpdateRenderTaskFnInput updateCallbackParams;
     updateCallbackParams.taskName         = GetRenderTaskPathLeaf(materialTag);
@@ -833,9 +837,11 @@ HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
     {
         if (options.useWbOit)
         {
-            return CreateRenderTask<WbOitRenderTask>(renderSettingsProvider, updateCallbackParams);
+            return CreateRenderTask<WbOitRenderTask>(
+                renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
         }
-        return CreateRenderTask<HdxOitRenderTask>(renderSettingsProvider, updateCallbackParams);
+        return CreateRenderTask<HdxOitRenderTask>(
+            renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
     }
     else if (materialTag == HdStMaterialTagTokens->volume)
     {
@@ -843,12 +849,14 @@ HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
         {
             // WBOIT does not support volume rendering. Replace the volume render task with a
             // standard render task to avoid any issues but no transparency will be rendered.
-            return CreateRenderTask<HdxRenderTask>(renderSettingsProvider, updateCallbackParams);
+            return CreateRenderTask<HdxRenderTask>(
+                renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
         }
-        return CreateRenderTask<HdxOitVolumeRenderTask>(
-            renderSettingsProvider, updateCallbackParams);
+        return CreateRenderTask<OitVolumeRenderTask>(
+            renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
     }
-    return CreateRenderTask<HdxRenderTask>(renderSettingsProvider, updateCallbackParams);
+    return CreateRenderTask<HdxRenderTask>(
+        renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
 }
 
 SdfPath CreateSkyDomeTask(TaskManagerPtr& taskManager,

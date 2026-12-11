@@ -56,7 +56,9 @@ namespace HVT_NS
 struct HVT_API WbOitResolveTaskParams {};
 
 /// A task that resolves the WBOIT accumulation buffers into the final color output by performing
-/// the weighted-average compositing step of the McGuire & Bavoil algorithm.
+/// the weighted-average compositing step of the McGuire & Bavoil algorithm. Like
+/// HdxOitResolveTask, it composites into the color AOV of the render pass state in the task
+/// context, so it doesn't need an AovInputTask before it.
 class HVT_API WbOitResolveTask : public PXR_NS::HdxTask
 {
 public:
@@ -79,6 +81,8 @@ protected:
 
 private:
     std::unique_ptr<PXR_NS::HdxFullscreenShader> _shader;
+
+    PXR_NS::HdRenderIndex* _renderIndex { nullptr };
 };
 
 /// VtValue requirements
