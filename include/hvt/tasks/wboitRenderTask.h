@@ -82,6 +82,10 @@ private:
 
     std::shared_ptr<PXR_NS::HdStRenderPassShader> _renderPassShader;
 
+    /// The AOV bindings of the frame, restored once drawn so that WbOitResolveTask finds the
+    /// color AOV in the render pass state, as HdxOitResolveTask does (HD_API_VERSION < 111).
+    PXR_NS::HdRenderPassAovBindingVector _aovBindings;
+
     /// The AOV bindings i.e., the two WBOIT buffers and the depth buffer.
     PXR_NS::HdRenderPassAovBindingVector _wboitAovBindings;
 
