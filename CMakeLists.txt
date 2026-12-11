@@ -263,12 +263,9 @@ endif()
 set(_HVT_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 set(_HVT_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/source")
 
-if (ENABLE_ADSK_OPENUSD_PENDING)
-    # By default, set the symbol visibility to hidden (to avoid exporting private symbols by mistake).
-    # Note: Only supported by OpenUSD adsk/dev.
-    set(CMAKE_CXX_VISIBILITY_PRESET hidden)
-    set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
-endif()
+# Keep the default symbol visibility. OpenUSD adsk/dev no longer annotates its types with
+# type_visibility("default"), so -fvisibility=hidden breaks RTTI across the library boundary
+# (the HdDriver lookup of Hgi fails and Hgi stays null).
 
 # Allowing tbb to work in debug mode in different setups
 add_compile_definitions(
