@@ -76,9 +76,12 @@ add_executable(${_TARGET}
     tests/testTaskManager.cpp
     tests/testThreeFramePasses.cpp
     tests/testTileIterator.cpp
+    tests/testTransparencyTaskOrder.cpp
     tests/testVisualizeAOV.cpp
     tests/testDataSource.cpp
     tests/testPathUtils.cpp
+    tests/testRenderPipelineRendering.cpp
+    tests/testRenderPipelineTasks.cpp
     tests/testWboitTask.cpp
     tests/testPageableBuffer.cpp
     tests/testOutlineTasks.cpp

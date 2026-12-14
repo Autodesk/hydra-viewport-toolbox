@@ -78,7 +78,9 @@ The resolved color is then alpha-blended over the opaque scene using:
     in `wboitRenderTask.cpp`, so change the state there rather than at either call site.
   - Overrides `Prepare` to create WBOIT-specific render buffers (Float16Vec4 for color
     accumulation, Float16 for weight accumulation) and set the `oitRequestFlag`.
-  - Overrides `Execute` to skip rendering when no translucent draw items exist.
+  - Overrides `Execute` to skip rendering when no translucent draw items exist, and, below
+    `HD_API_VERSION` 111, to restore the frame's AOV bindings on the task context's render pass
+    state once drawn (from 111 the task draws with its own copy of that state).
   - Uses `HdStRenderPassShader` with the `wboit.glslfx` to inject the
     `RenderOutput` function that computes weighted accumulation.
 
@@ -86,6 +88,8 @@ The resolved color is then alpha-blended over the opaque scene using:
   - Uses `HdxFullscreenShader` with `wboitResolve.glslfx`.
   - Only executes when the `oitRequestFlag` is present in the task context, ensuring no
     unnecessary GPU work when there are no translucent fragments.
+  - Like `HdxOitResolveTask`, composites into the color AOV of the render pass state in the task
+    context, so it can run right after the translucent draw, before any `AovInputTask`.
 
 ### Integration with TaskCreationHelpers
 
@@ -176,7 +180,7 @@ translucent rectangles) with WBOIT enabled, validated via image comparison.
 | **Memory** | O(n) per pixel (linked list nodes via SSBOs) | O(1) per pixel (two fixed-size buffers) |
 | **GPU features** | Requires atomic counters, SSBOs | Standard blending and render targets |
 | **Performance** | Varies with overdraw and list length | Constant per-pixel cost |
-| **Volume support** | Yes (`HdxOitVolumeRenderTask`) | No |
+| **Volume support** | Yes (`OitVolumeRenderTask`, an `HdxOitVolumeRenderTask`) | No |
 | **MSAA** | Resolves before OIT pass | Not supported |
 | **WebGPU/Vulkan** | May have driver compatibility issues | Simpler GPU requirements |
 | **Artifacts** | None (exact ordering) | Possible with similar-depth overlapping surfaces |
