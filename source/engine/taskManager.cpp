@@ -273,6 +273,12 @@ bool TaskManager::SetTaskValue(SdfPath const& uid, TfToken const& key, VtValue c
     return _taskBackend->SetValue(uid, key, newValue);
 }
 
+// GCC reports a false positive in the inlined TraceScopeAuto destructor from HD_TRACE_FUNCTION
+// (pxr/base/trace/trace.h) with optimizations on.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 HdTaskSharedPtrVector const TaskManager::GetTasks(TaskFlags taskFlags) const
 {
     HD_TRACE_FUNCTION();
@@ -297,6 +303,9 @@ HdTaskSharedPtrVector const TaskManager::GetTasks(TaskFlags taskFlags) const
     }
     return filteredTasks;
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 HdTaskSharedPtr TaskManager::GetTask(SdfPath const& uid) const
 {

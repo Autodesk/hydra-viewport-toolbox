@@ -629,8 +629,15 @@ HVT_TEST(TestTaskManager, dirtyLocatorIsolation)
 // backend. Disable in that case until TaskSDBackend gains the same validation.
 HVT_TEST(TestTaskManager, setTaskValueReturnsFalseOnError)
 {
+#if defined(_MSC_VER)
+#pragma warning(push)
+#pragma warning(disable : 4127) // conditional expression is constant
+#endif
     HVT_TEST_SKIP_IF(!HVT_SI_TASK_BACKEND_SUPPORTED,
         "TaskSDBackend::SetValue does not validate its arguments (OpenUSD < 25.05).");
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
     TaskManagerFixture f;
 

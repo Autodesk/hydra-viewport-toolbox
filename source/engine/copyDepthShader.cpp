@@ -268,6 +268,12 @@ void CopyDepthShader::_Execute(
     _hgi->SubmitCmds(gfxCmds.get());
 }
 
+// GCC reports a false positive in the inlined TraceScopeAuto destructor from HD_TRACE_FUNCTION
+// (pxr/base/trace/trace.h) with optimizations on.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 void CopyDepthShader::Execute(
     HgiTextureHandle const& inputTexture, HgiTextureHandle const& outputTexture)
 {
@@ -311,6 +317,9 @@ void CopyDepthShader::Execute(
 
     _Execute(inputTexture, outputTexture);
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 void CopyDepthShader::_Cleanup()
 {
