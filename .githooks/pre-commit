@@ -28,11 +28,11 @@ if command -v git-clang-format >/dev/null 2>&1; then
     format_paths=()
     while IFS= read -r file; do
         case "$file" in
-            test/RenderingFramework/stb/*) continue ;;
+            externals/stb/*) continue ;;
         esac
         format_paths+=("$file")
     done < <(git diff --cached --name-only -M --diff-filter=ACM -- \
-        ':(exclude)test/RenderingFramework/stb' include source test '*.h' '*.cpp' '*.mm')
+        ':(exclude)externals/stb' include source test '*.h' '*.cpp' '*.mm')
     format_rc=0
     if [ "${#format_paths[@]}" -gt 0 ]; then
         format_diff=$(git-clang-format --staged --diff -- "${format_paths[@]}" 2>"$format_err") \
@@ -70,7 +70,7 @@ fi
 year=$(date +%Y)
 while IFS= read -r file; do
     case "$file" in
-        externals/*|test/RenderingFramework/stb/*) continue ;;
+        externals/*) continue ;;
         *.h|*.cpp|*.mm|*.glslfx|*.h.in|*.cpp.in|CMakeLists.txt|*/CMakeLists.txt) ;;
         *) continue ;;
     esac

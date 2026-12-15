@@ -65,9 +65,6 @@ set(_SOURCE_FILES
     UsdHelpers.h
     TestFlags.h
     TestContextCreator.h
-    stb/stb_image.h
-    stb/stb_image_impl.cpp
-    stb/stb_image_write.h
 )
 
 # The OpenGL context also hosts the Metal backend on macOS: the SDL window only provides the
@@ -113,6 +110,9 @@ target_link_libraries(${_TARGET}
         GTest::gtest
         hd
 )
+
+# The stb implementation is shared with downstream consumers, not duplicated in this archive.
+target_link_libraries(${_TARGET} PRIVATE hvt_stb)
 
 # The remaining OpenUSD libraries the framework needs. Each target's existence is checked because
 # the available OpenUSD libraries depend on the platform and on the OpenUSD build.

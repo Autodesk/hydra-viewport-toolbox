@@ -44,8 +44,8 @@
 #pragma GCC diagnostic ignored "-Wtype-limits"
 #endif
 
-#include <RenderingFramework/stb/stb_image.h>
-#include <RenderingFramework/stb/stb_image_write.h>
+#include <stb/stb_image.h>
+#include <stb/stb_image_write.h>
 
 #if defined(__clang__)
 #pragma clang diagnostic pop

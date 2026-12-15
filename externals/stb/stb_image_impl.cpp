@@ -15,6 +15,10 @@
 // NOTE: This file mandate is to centralize the creation of the 'stb_image'
 // implementation code generated when the defines are present.
 
+#if defined(_WIN32)
+#define STBI_MSC_SECURE_CRT
+#endif
+
 #if __clang__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
