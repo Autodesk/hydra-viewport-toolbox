@@ -135,7 +135,10 @@ if (WIN32)
 
             file(GLOB more_plugin_files "${_SRC}/bin/usd/*")
             file(COPY ${more_plugin_files} DESTINATION "${_DST}/usd")
-            file(COPY "${_SRC}/lib/usd/plugInfo.json" DESTINATION "${_DST}/usd")
+            # Older usd vcpkg ports install the top-level plugInfo.json under lib/usd instead of bin/usd
+            if (EXISTS "${_SRC}/lib/usd/plugInfo.json")
+                file(COPY "${_SRC}/lib/usd/plugInfo.json" DESTINATION "${_DST}/usd")
+            endif()
         else()
             # local USD
             file(GLOB dll_files "${_SRC}/bin/*.dll")
