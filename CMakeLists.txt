@@ -389,6 +389,9 @@ endif()
 
 #---------------------------------------------------------------------------------------------------
 
+# The vendored stb image libraries, shared by the test framework and downstream consumers.
+add_subdirectory("externals/stb")
+
 add_subdirectory("source")
 
 # The rendering test framework library is available to embedders, not only to a top-level build.

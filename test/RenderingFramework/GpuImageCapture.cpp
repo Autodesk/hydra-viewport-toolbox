@@ -49,7 +49,7 @@
 #pragma warning(disable : 4996)
 #endif
 
-#include <RenderingFramework/stb/stb_image_write.h>
+#include <stb/stb_image_write.h>
 
 #if defined(__clang__)
 #pragma clang diagnostic pop
