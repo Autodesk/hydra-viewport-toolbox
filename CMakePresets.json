@@ -88,9 +88,6 @@
         "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fsanitize-undefined-trap-on-error",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=undefined",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=undefined"
-      },
-      "environment": {
-        "UBSAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
       }
     },
     {
@@ -107,9 +104,6 @@
         "CMAKE_CXX_FLAGS": "-fsanitize=address -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address"
-      },
-      "environment": {
-        "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
       }
     }
   ],
@@ -142,19 +136,13 @@
       "name": "debugwithvulkan",
       "inherits": "base",
       "configurePreset": "debugwithvulkan",
-      "displayName": "Debug with Vulkan",
-      "environment": {
-        "HVT_TEST_HGI": "Vulkan"
-      }
+      "displayName": "Debug with Vulkan"
     },
     {
       "name": "relwithvulkan",
       "inherits": "base",
       "configurePreset": "relwithvulkan",
-      "displayName": "Release with Vulkan",
-      "environment": {
-        "HVT_TEST_HGI": "Vulkan"
-      }
+      "displayName": "Release with Vulkan"
     },
     {
       "name": "relwithdebinfo",
@@ -210,13 +198,19 @@
       "name": "debugwithvulkan",
       "inherits": "base",
       "displayName": "Run tests for Debug with Vulkan",
-      "configurePreset": "debugwithvulkan"
+      "configurePreset": "debugwithvulkan",
+      "environment": {
+        "HVT_TEST_HGI": "Vulkan"
+      }
     },
     {
       "name": "relwithvulkan",
       "inherits": "base",
       "displayName": "Run tests for Release with Vulkan",
-      "configurePreset": "relwithvulkan"
+      "configurePreset": "relwithvulkan",
+      "environment": {
+        "HVT_TEST_HGI": "Vulkan"
+      }
     },
     {
       "name": "relwithdebinfo",
@@ -228,13 +222,19 @@
       "name": "ubsan",
       "inherits": "base",
       "displayName": "Run tests for UBSAN",
-      "configurePreset": "ubsan"
+      "configurePreset": "ubsan",
+      "environment": {
+        "UBSAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
+      }
     },
     {
       "name": "asan",
       "inherits": "base",
       "displayName": "Run tests for ASAN",
-      "configurePreset": "asan"
+      "configurePreset": "asan",
+      "environment": {
+        "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
+      }
     }
   ],
   "workflowPresets": [
