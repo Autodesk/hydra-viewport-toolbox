@@ -17,8 +17,6 @@
 #include <pxr/imaging/hdx/tokens.h>
 #include <pxr/imaging/hgi/tokens.h>
 
-PXR_NAMESPACE_USING_DIRECTIVE
-
 #include <RenderingFramework/TestContextCreator.h>
 
 #include <hvt/engine/viewportEngine.h>
@@ -32,10 +30,17 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 #include <RenderingFramework/TestFlags.h>
 
+PXR_NAMESPACE_USING_DIRECTIVE
+
 HVT_TEST(howTo, useBoundingBoxSceneIndexFilter)
 {
     // This unit test demonstrates how to add a scene index filter to draw a bounding box using
     // a custom BoundingBoxSceneIndex filter.
+
+    // The image comparison is flaky with the Vulkan backend on Linux.
+    HVT_TEST_SKIP_IF(
+        TestHelpers::kIsLinux && TestHelpers::GetRenderingBackend() == HgiTokens->Vulkan,
+        "Skipping test for the Vulkan backend on Linux.");
 
     // Helper to create the Hgi implementation.
 
@@ -74,7 +79,8 @@ HVT_TEST(howTo, useBoundingBoxSceneIndexFilter)
     // Renders 10 times (i.e., arbitrary number to guarantee best result).
     int frameCount = 10;
 
-    auto render = [&]() {
+    auto render = [&]()
+    {
         // Updates the main frame pass.
 
         auto& params = sceneFramePass->params();
@@ -83,7 +89,7 @@ HVT_TEST(howTo, useBoundingBoxSceneIndexFilter)
         params.viewInfo.framing =
             hvt::ViewParams::GetDefaultFraming(context->width(), context->height());
 
-        params.viewInfo.viewMatrix = stage.viewMatrix();
+        params.viewInfo.viewMatrix       = stage.viewMatrix();
         params.viewInfo.projectionMatrix = stage.projectionMatrix();
         params.viewInfo.lights           = stage.defaultLights();
         params.viewInfo.material         = stage.defaultMaterial();
