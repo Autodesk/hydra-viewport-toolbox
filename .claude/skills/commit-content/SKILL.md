@@ -58,6 +58,8 @@ but you didn't update that counterpart, say why in the commit body. Map:
 | New `docs/*.md` | `docs/README.md` index |
 | New skill | `AGENTS.md` skills list, `.cursor/rules/agents-guide.mdc`, `docs/ai-agents.md` (optionally `.github/copilot-instructions.md`, per *Adding a new skill*) |
 | New CMake option or env var | `docs/build.md` (build options / env var tables) |
+| Test harness / default backend (`RenderingFramework/`, headless Vulkan, `GetRenderingBackend`) | `docs/testing.md`; `docs/build.md` (test framework + vcpkg USD feature); `AGENTS.md` test bullet; `README.md` test preset blurb; `docs/git-hooks.md` if pre-push preset behavior changes |
+| CMake preset cache (`HVT_ENABLE_VULKAN` in `base` vs `debugwithvulkan` / `relwithvulkan`) | `CMakePresets.json` (Vulkan presets need the `hostSystemName != Darwin` condition on their configure, build and test presets); `docs/build.md`; `docs/testing.md`; `AGENTS.md`; `README.md` |
 | Feature behavior | The feature's `docs/<feature>.md` and its How-to |
 | Convention (style, review, commit, task structure) | The `.claude/skills/` file that encodes it |
 | Test baselines | Reason in the PR description (see the `review-hvt-pr` skill) |
@@ -84,3 +86,11 @@ but you didn't update that counterpart, say why in the commit body. Map:
   background, wait for it to finish, and check its exit status before reporting success.
 - Fill in the PR template (`.github/PULL_REQUEST_TEMPLATE.md`): description, changes, test
   configuration/results, documentation, and the checklist (including the CLA item).
+- **Reporter as reviewer:** when the PR fixes, investigates, or otherwise resolves something a
+  specific person reported (a Slack thread, a Jira ticket, a review comment), add that person
+  as a reviewer on the PR. They have the context and the stake in the fix, and a reviewer
+  request is GitHub's only CC mechanism — it is how the reporter hears "your report became a
+  fix". Resolve their **github.com** handle before creating the PR: the team's
+  git.autodesk.com handles (`hodoulp`, `felta`, …) are a different identity plane and only
+  sometimes match (`gh api 'search/users?q=<name>+in:name'`). If the handle cannot be
+  resolved, link the PR in the thread or ticket where they reported it instead.

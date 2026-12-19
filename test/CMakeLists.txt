@@ -58,6 +58,7 @@ add_executable(${_TARGET}
     howTos/howTo20_UseOutlineTasks.cpp
     howTos/howTo21_UseOutlineManager.cpp
     howTos/howTo22_UseOutlineInstanceTargets.cpp
+    howTos/howTo23_UseTileIterator.cpp
     tests/composeTaskHelpers.cpp
     tests/composeTaskHelpers.h
     tests/testComposeTask.cpp
@@ -74,6 +75,7 @@ add_executable(${_TARGET}
     tests/testSearches.cpp
     tests/testTaskManager.cpp
     tests/testThreeFramePasses.cpp
+    tests/testTileIterator.cpp
     tests/testVisualizeAOV.cpp
     tests/testDataSource.cpp
     tests/testPathUtils.cpp
@@ -133,7 +135,10 @@ if (WIN32)
 
             file(GLOB more_plugin_files "${_SRC}/bin/usd/*")
             file(COPY ${more_plugin_files} DESTINATION "${_DST}/usd")
-            file(COPY "${_SRC}/lib/usd/plugInfo.json" DESTINATION "${_DST}/usd")
+            # Older usd vcpkg ports install the top-level plugInfo.json under lib/usd instead of bin/usd
+            if (EXISTS "${_SRC}/lib/usd/plugInfo.json")
+                file(COPY "${_SRC}/lib/usd/plugInfo.json" DESTINATION "${_DST}/usd")
+            endif()
         else()
             # local USD
             file(GLOB dll_files "${_SRC}/bin/*.dll")
@@ -180,10 +185,13 @@ include(GoogleTest)
 # fixing the error of running test executable during the build.
 set(CMAKE_GTEST_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
 
+# On headless Vulkan hosts, HdRendererPlugin::CreateDelegate() probes the platform default Hgi
+# (HgiGL unless HGI_ENABLE_VULKAN is set) and refuses Storm. When the Vulkan backend is selected and
+# the variable is unset, hvt_test restarts itself with it, including when ctest runs the binary.
 # Register the test with CTest and allow more time to discover the tests.
 gtest_discover_tests(hvt_test
     DISCOVERY_TIMEOUT 30
-    PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
 )
 
 #---------------------------------------------------------------------------------------------------

@@ -12,10 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifdef __APPLE__
-#include "TargetConditionals.h"
-#endif
-
 #include <RenderingFramework/TestContextCreator.h>
 #include <RenderingFramework/TestFlags.h>
 
@@ -67,14 +63,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
 //     remove specific roots (e.g. selected paths) so they do not receive the
 //     faint default outline in addition to their selection outline.
 //
-// Note: OutlinePrimIdsTask relies on primId rendering, which is
-// non-deterministic on Apple/Metal. The test is therefore disabled there.
-//
 
 HVT_TEST(howTo, useOutlineManager)
 {
-    HVT_TEST_SKIP_BACKEND(HgiTokens->Vulkan);
-
     auto context = TestHelpers::CreateTestContext();
     TestHelpers::TestStage stage(context->_backend);
     ASSERT_TRUE(stage.open(context->_sceneFilepath));

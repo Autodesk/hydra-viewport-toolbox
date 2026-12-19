@@ -54,10 +54,19 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
+The tests select their Hgi backend at **runtime**: `--hgi=<OpenGL|Metal|Vulkan>`, else the
+`HVT_TEST_HGI` environment variable, else the OpenUSD platform default (Metal on macOS, OpenGL
+elsewhere). GPU CI uses headless Vulkan: prefer `debugwithvulkan` (or `relwithvulkan` for an
+optimized build), which builds OpenUSD with HgiVulkan and whose test presets select Vulkan. The
+`debug` preset leaves `HVT_ENABLE_VULKAN=OFF` (no HgiVulkan). On macOS, Vulkan needs a driver such
+as MoltenVK or Lavapipe. Images are compared with the OpenImageIO library (the comparison of its `idiff`). See
+[docs/testing.md](docs/testing.md).
+
 Or configure, build, and test in one step:
 
 ```bash
-cmake --workflow --preset debug
+cmake --workflow --preset debug          # OpenGL tests
+cmake --workflow --preset debugwithvulkan # headless Vulkan (not on macOS)
 ```
 
 - **Build details** — build layout, presets (`debug`/`release`/`asan`/…), build options, vcpkg &
@@ -65,8 +74,10 @@ cmake --workflow --preset debug
   [docs/build.md](docs/build.md).
 - **Test details** — running and filtering single tests, baselines, and platform skips: see
   [docs/testing.md](docs/testing.md).
-- Tests need a GPU/display; in headless environments use a build-only check
-  (`cmake --build --preset debug`).
+- Tests need a GPU: headless **Vulkan** when `HVT_ENABLE_VULKAN=ON` (`debugwithvulkan` on
+  Windows/Linux; **Metal** on macOS). The `debug` preset uses **OpenGL** (SDL) unless you override
+  the cache variable. No GPU → build-only check (`cmake --build --preset debug`); see
+  [docs/testing.md](docs/testing.md).
 
 ## Tests vs How-tos
 
@@ -92,9 +103,10 @@ substitute for the broader unit test suite in `test/tests/`.
 | Register tasks in a frame pass | `include/hvt/engine/taskCreationHelpers.h`, `test/howTos/howTo10_CustomListOfTasks.cpp` |
 | Selection / outline highlighting | `docs/outline.md`, `test/howTos/howTo21_UseOutlineManager.cpp` (recommended wrapper), `test/howTos/howTo20_UseOutlineTasks.cpp` (raw tasks), `test/howTos/howTo22_UseOutlineInstanceTargets.cpp` (outline some instances only) |
 | Transparency (WBOIT) | `docs/wboit.md`, `test/howTos/howTo19_UseWBOITRenderTask.cpp` |
-| Flash picking | `include/hvt/tasks/flashPickTask.h`, `CreateFlashPickTask` in `include/hvt/engine/taskCreationHelpers.h`, `test/tests/testTaskHelpers.cpp` |
+| Flash picking | `include/hvt/tasks/flashPickTask.h`, `CreateFlashPickTask` in `include/hvt/engine/taskCreationHelpers.h`, `test/tests/testTaskHelpers.cpp`; picking in one of several views: `include/hvt/tasks/pickViewParams.h`, `FramePass::Pick(pickParams, view)`, `docs/framepass.md` |
 | Show/hide and scale USD prims | `include/hvt/engine/viewportEngine.h` — `UpdatePrim`, `CreateSelectBox`, `CreateAxisTripod` (no dedicated how-to yet) |
 | Partial viewport display (framing clip) | `test/tests/testPartialDisplay.cpp` — `CameraUtilFraming` via `FramePassParams::viewInfo.framing` |
+| Tiled rendering (images larger than a render buffer) | `include/hvt/engine/tileIterator.h`, `test/howTos/howTo23_UseTileIterator.cpp`, `test/tests/testTileIterator.cpp` |
 | Scene index filters (wireframe, bbox, display style) | `include/hvt/sceneIndex/`, `test/howTos/howTo08_*`, `howTo09_*` |
 | Memory paging | `source/pageableBuffer/README.md`, `test/tests/testPageableBuffer.cpp` |
 | Fix a failing test | Start in `test/tests/`; check platform skips in feature docs |
@@ -105,8 +117,10 @@ substitute for the broader unit test suite in `test/tests/`.
 
 Baseline conventions below always apply. Deeper, on-demand guidance lives in `.claude/skills/`:
 `openusd-coding-style` (C++/OpenUSD style), `create-hvt-task` (adding a task),
-`commit-content` (commit messages & PRs), and `review-hvt-pr` (reviewing a PR or diff) — these
-load when the task matches.
+`commit-content` (commit messages & PRs), `review-hvt-pr` (reviewing a PR or diff), and
+`validate-branch` (build and test the branch on every configure preset available on the host,
+with asan/ubsan environment handled) —
+these load when the task matches.
 
 - **License header:** every new `.cpp`/`.h` (and `.glslfx`) must begin with the Apache-2.0
   copyright header used throughout the tree — copy from an existing file (e.g.
@@ -123,8 +137,12 @@ load when the task matches.
   params struct with `operator==` for dirty tracking (see the `create-hvt-task` skill).
 - **Task wiring:** tasks communicate through `HdTaskContext` texture tokens, not direct coupling.
 - **Unit tests:** add coverage in `test/tests/` (params equality, construction, behavior, image
-  baselines in `test/data/baselines/`); see [docs/testing.md](docs/testing.md). Some tests skip
-  Apple/Metal where `primId` rendering is non-deterministic (see `docs/outline.md`).
+  baselines in `test/data/baselines/`); see [docs/testing.md](docs/testing.md). Prefer one
+  baseline for every backend; add a suffixed one (e.g., `_Metal`) only for a genuine difference that a
+  threshold cannot absorb.
+- **Platform is not the graphics API:** never use `__APPLE__`/`_WIN32`/`__linux__` as a proxy for
+  Metal/OpenGL/Vulkan; query `Hgi::GetAPIName()` or `TestHelpers::GetRenderingBackend()`, and skip
+  tests at runtime (`HVT_TEST_SKIP_BACKEND`, `HVT_TEST_SKIP_IF`) instead of `DISABLED_` renames.
 - **How-tos:** add or update **one** How-to in `test/howTos/` when introducing a new
   user-facing feature — show integration, not exhaustive validation.
 - **Contributions:** branch from and target **`main`** per [CONTRIBUTING.md](CONTRIBUTING.md);

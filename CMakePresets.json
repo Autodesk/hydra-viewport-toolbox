@@ -16,7 +16,8 @@
         "ENABLE_BENCHMARKS": "OFF",
         "CMAKE_INSTALL_PREFIX": "${sourceDir}/install/${presetName}",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "ENABLE_COMPILER_CACHE": "ON"
+        "ENABLE_COMPILER_CACHE": "ON",
+        "HVT_ENABLE_VULKAN": "OFF"
       }
     },
     {
@@ -48,28 +49,26 @@
     },
     {
       "name": "debugwithvulkan",
-      "inherits": "base",
+      "inherits": "debug",
       "displayName": "Debug with Vulkan",
       "description": "Use this preset for a debug build with Vulkan",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
         "HVT_ENABLE_VULKAN": "ON"
       }
     },
     {
-      "name": "releasewithvulkan",
-      "inherits": "base",
+      "name": "relwithvulkan",
+      "inherits": "release",
       "displayName": "Release with Vulkan",
       "description": "Use this preset for a release build with Vulkan",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
         "HVT_ENABLE_VULKAN": "ON"
       }
     },
     {
       "name": "relwithdebinfo",
       "inherits": "base",
-      "displayName": "RelWithDebInfo",
+      "displayName": "Release with debug info (RelWithDebInfo)",
       "description": "Use this preset for an optimized build with debug information",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
@@ -89,9 +88,6 @@
         "CMAKE_CXX_FLAGS": "-fsanitize=undefined -fsanitize-undefined-trap-on-error",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=undefined",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=undefined"
-      },
-      "environment": {
-        "UBSAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
       }
     },
     {
@@ -108,9 +104,6 @@
         "CMAKE_CXX_FLAGS": "-fsanitize=address -fno-omit-frame-pointer",
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address"
-      },
-      "environment": {
-        "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
       }
     }
   ],
@@ -146,9 +139,9 @@
       "displayName": "Debug with Vulkan"
     },
     {
-      "name": "releasewithvulkan",
+      "name": "relwithvulkan",
       "inherits": "base",
-      "configurePreset": "releasewithvulkan",
+      "configurePreset": "relwithvulkan",
       "displayName": "Release with Vulkan"
     },
     {
@@ -205,13 +198,19 @@
       "name": "debugwithvulkan",
       "inherits": "base",
       "displayName": "Run tests for Debug with Vulkan",
-      "configurePreset": "debugwithvulkan"
+      "configurePreset": "debugwithvulkan",
+      "environment": {
+        "HVT_TEST_HGI": "Vulkan"
+      }
     },
     {
-      "name": "releasewithvulkan",
+      "name": "relwithvulkan",
       "inherits": "base",
       "displayName": "Run tests for Release with Vulkan",
-      "configurePreset": "releasewithvulkan"
+      "configurePreset": "relwithvulkan",
+      "environment": {
+        "HVT_TEST_HGI": "Vulkan"
+      }
     },
     {
       "name": "relwithdebinfo",
@@ -223,13 +222,19 @@
       "name": "ubsan",
       "inherits": "base",
       "displayName": "Run tests for UBSAN",
-      "configurePreset": "ubsan"
+      "configurePreset": "ubsan",
+      "environment": {
+        "UBSAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
+      }
     },
     {
       "name": "asan",
       "inherits": "base",
       "displayName": "Run tests for ASAN",
-      "configurePreset": "asan"
+      "configurePreset": "asan",
+      "environment": {
+        "ASAN_OPTIONS": "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
+      }
     }
   ],
   "workflowPresets": [
@@ -310,21 +315,21 @@
       ]
     },
     {
-      "name": "releasewithvulkan",
+      "name": "relwithvulkan",
       "displayName": "Release with Vulkan",
       "description": "Release build and test with Vulkan",
       "steps": [
         {
           "type": "configure",
-          "name": "releasewithvulkan"
+          "name": "relwithvulkan"
         },
         {
           "type": "build",
-          "name": "releasewithvulkan"
+          "name": "relwithvulkan"
         },
         {
           "type": "test",
-          "name": "releasewithvulkan"
+          "name": "relwithvulkan"
         }
       ]
     },
