@@ -825,7 +825,7 @@ SdfPath CreatePresentTask(TaskManagerPtr& taskManager,
 HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
     RenderBufferSettingsProviderWeakPtr const& renderSettingsProvider,
     FnGetLayerSettings const& getLayerSettings, PXR_NS::TfToken const& materialTag,
-    TaskCreationOptions const& options)
+    TaskCreationOptions const& options, FnRenderTaskUpdate const& updateRenderTaskFn)
 {
     UpdateRenderTaskFnInput updateCallbackParams;
     updateCallbackParams.taskName         = GetRenderTaskPathLeaf(materialTag);
@@ -837,9 +837,11 @@ HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
     {
         if (options.useWbOit)
         {
-            return CreateRenderTask<WbOitRenderTask>(renderSettingsProvider, updateCallbackParams);
+            return CreateRenderTask<WbOitRenderTask>(
+                renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
         }
-        return CreateRenderTask<HdxOitRenderTask>(renderSettingsProvider, updateCallbackParams);
+        return CreateRenderTask<HdxOitRenderTask>(
+            renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
     }
     else if (materialTag == HdStMaterialTagTokens->volume)
     {
@@ -847,11 +849,14 @@ HVT_API extern PXR_NS::SdfPath CreateRenderTask(TaskManagerPtr& taskManager,
         {
             // WBOIT does not support volume rendering. Replace the volume render task with a
             // standard render task to avoid any issues but no transparency will be rendered.
-            return CreateRenderTask<HdxRenderTask>(renderSettingsProvider, updateCallbackParams);
+            return CreateRenderTask<HdxRenderTask>(
+                renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
         }
-        return CreateRenderTask<OitVolumeRenderTask>(renderSettingsProvider, updateCallbackParams);
+        return CreateRenderTask<OitVolumeRenderTask>(
+            renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
     }
-    return CreateRenderTask<HdxRenderTask>(renderSettingsProvider, updateCallbackParams);
+    return CreateRenderTask<HdxRenderTask>(
+        renderSettingsProvider, updateCallbackParams, updateRenderTaskFn);
 }
 
 SdfPath CreateSkyDomeTask(TaskManagerPtr& taskManager,
