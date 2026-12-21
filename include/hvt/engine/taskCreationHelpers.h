@@ -184,7 +184,8 @@ HVT_API extern PXR_NS::SdfPath CreateFlashPickTask(TaskManagerPtr& taskManager,
     SelectionSettingsProviderWeakPtr const& selectionSettingsProvider,
     FnGetLayerSettings const& getLayerSettings);
 
-/// Creates the bounding box task.
+/// Creates the bounding box task. With Storm, it draws into the AOVs of the render pass state, so
+/// it can come before the AOV input task (see BoundingBoxTask).
 /// \param taskManager The task manager to update.
 /// \param renderSettingsProvider An accessor instance for render buffer and AOV settings.
 /// \return The task unique identifier.

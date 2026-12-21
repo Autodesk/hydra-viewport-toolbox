@@ -16,6 +16,8 @@
 
 #include <hvt/tasks/resources.h>
 
+#include "renderPassAovs.h"
+
 // clang-format off
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -101,7 +103,10 @@ void WbOitResolveTask::_Sync(
     *dirtyBits = HdChangeTracker::Clean;
 }
 
-void WbOitResolveTask::Prepare(HdTaskContext*, HdRenderIndex*) {}
+void WbOitResolveTask::Prepare(HdTaskContext*, HdRenderIndex* renderIndex)
+{
+    _renderIndex = renderIndex;
+}
 
 void WbOitResolveTask::Execute(HdTaskContext* ctx)
 {
@@ -114,8 +119,10 @@ void WbOitResolveTask::Execute(HdTaskContext* ctx)
         return;
     }
 
-    HgiTextureHandle aovTexture, buffer0, buffer1;
-    _GetTaskContextData(ctx, HdAovTokens->color, &aovTexture);
+    const HgiTextureHandle aovTexture =
+        GetRenderPassAovTexture(ctx, _renderIndex, HdAovTokens->color);
+
+    HgiTextureHandle buffer0, buffer1;
     _GetTaskContextData(ctx, _wboitTokens->hdxWboitBufferOne, &buffer0);
     _GetTaskContextData(ctx, _wboitTokens->hdxWboitBufferTwo, &buffer1);
 
