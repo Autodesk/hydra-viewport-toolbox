@@ -32,6 +32,22 @@ Removes old Bprims and adds new ones when the AOV configuration changes (e.g., s
 
 This method updates the internal AOV parameter cache and the viewport AOV setting but does **not** touch any task parameters.
 
+### SetRenderOutputFormats
+
+```cpp
+bufferManager->SetRenderOutputFormats({ { HdAovTokens->Neye, HdFormatFloat16Vec4 } });
+```
+
+Overrides the render delegate's default format of some AOVs; the others keep their default one. A
+change takes effect at the next `SetRenderOutputs` call, which recreates the render buffers. A
+`FramePass` forwards `FramePassParams::renderOutputFormats` here every frame.
+
+Use it when the default format loses data: Storm stores `Neye` as `UNorm8Vec4`, so the negative
+components of the eye-space normal read back as zero.
+
+> **Note:** with Storm, bind `Neye` after the id AOVs (`primId`, `instanceId`) in the render
+> outputs. When `Neye` comes first, Storm leaves it unwritten.
+
 ### SetBufferSizeAndMsaa
 
 ```cpp

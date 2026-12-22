@@ -347,6 +347,7 @@ HdTaskSharedPtrVector FramePass::GetRenderTasks(RenderBufferBindings const& inpu
         renderOutputs = _passParams.renderOutputs;
     }
 
+    _bufferManager->SetRenderOutputFormats(_passParams.renderOutputFormats);
     const bool hasRemovedBuffers =
         _bufferManager->SetRenderOutputs(_passParams.visualizeAOV, renderOutputs, inputAOVs, {});
 

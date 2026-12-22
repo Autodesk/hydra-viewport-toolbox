@@ -131,6 +131,19 @@ public:
     /// Get the render outputs.
     TfTokenVector const& GetRenderOutputs() const { return _aovOutputs; }
 
+    /// Sets the formats overriding the render delegate's default ones.
+    void SetRenderOutputFormats(RenderOutputFormats const& formats)
+    {
+        if (formats != _aovFormats)
+        {
+            _aovFormats        = formats;
+            _aovFormatsChanged = true;
+        }
+    }
+
+    /// Gets the formats overriding the render delegate's default ones.
+    RenderOutputFormats const& GetRenderOutputFormats() const { return _aovFormats; }
+
     /// Updates the render output clear color.
     /// Note: Clear color values are stored here and consulted later by RenderTasks.
     void SetRenderOutputClearColor(
@@ -215,6 +228,11 @@ private:
     /// AOV output cache, for checking if outputs have changed since the last call and only update
     /// render or aovBindings when necessary.
     TfTokenVector _aovOutputs;
+
+    /// The formats overriding the render delegate's default ones, and whether they changed since
+    /// the render buffers were last created.
+    RenderOutputFormats _aovFormats;
+    bool _aovFormatsChanged { false };
 
     /// AOV input cache, for checking if inputs have changed since the last call.
     RenderBufferBindings _aovInputs;
@@ -581,9 +599,17 @@ bool RenderBufferManager::Impl::SetRenderOutputs(TfToken const& outputToVisualiz
         }
     }
 
+    // A format change needs new render buffers, exactly like a change of the output set.
+    const bool formatsChanged = _aovFormatsChanged;
+    _aovFormatsChanged        = false;
+    if (formatsChanged)
+    {
+        somethingChanged = true;
+    }
+
     // Capture whether the AOV output set actually changed before caching the new value;
     // the clear decision below depends on the previous-vs-new comparison.
-    const bool outputsChanged = _aovOutputs != outputs;
+    const bool outputsChanged = _aovOutputs != outputs || formatsChanged;
 
     _aovOutputs = outputs;
 
@@ -634,6 +660,14 @@ bool RenderBufferManager::Impl::SetRenderOutputs(TfToken const& outputToVisualiz
     for (auto it = localOutputs.begin(); it != localOutputs.end();)
     {
         HdAovDescriptor desc = _pRenderIndex->GetRenderDelegate()->GetDefaultAovDescriptor(*it);
+
+        // The application may need more precision or range than the default format offers.
+        auto const format = _aovFormats.find(*it);
+        if (desc.format != HdFormatInvalid && format != _aovFormats.end())
+        {
+            desc.format = format->second;
+        }
+
         if (desc.format == HdFormatInvalid)
         {
             // The backend doesn't support this AOV, so skip it.
@@ -1037,6 +1071,16 @@ bool RenderBufferManager::SetRenderOutputs(TfToken const& visualizeAOV,
     TfTokenVector const& outputs, RenderBufferBindings const& inputs, GfVec4d const& viewport)
 {
     return _impl->SetRenderOutputs(visualizeAOV, outputs, inputs, viewport, _taskManagerUid);
+}
+
+void RenderBufferManager::SetRenderOutputFormats(RenderOutputFormats const& formats)
+{
+    _impl->SetRenderOutputFormats(formats);
+}
+
+RenderOutputFormats const& RenderBufferManager::GetRenderOutputFormats() const
+{
+    return _impl->GetRenderOutputFormats();
 }
 
 TfTokenVector const& RenderBufferManager::GetRenderOutputs() const

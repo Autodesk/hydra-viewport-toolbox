@@ -19,9 +19,11 @@
 #include <pxr/base/gf/vec4i.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/imaging/hd/renderIndex.h>
+#include <pxr/imaging/hd/types.h>
 #include <pxr/imaging/hgi/texture.h>
 #include <pxr/usd/sdf/path.h>
 
+#include <map>
 #include <memory>
 
 namespace HVT_NS
@@ -29,6 +31,9 @@ namespace HVT_NS
 
 class Engine;
 using RenderBufferManagerPtr = std::shared_ptr<class RenderBufferManager>;
+
+/// The render buffer formats overriding the render delegate's default ones, per AOV name.
+using RenderOutputFormats = std::map<PXR_NS::TfToken, PXR_NS::HdFormat>;
 
 /// A class that maintains render buffers (targets) associated with a render index and provides AOV
 /// settings for tasks that use render buffers.
@@ -91,6 +96,17 @@ public:
     bool SetRenderOutputs(PXR_NS::TfToken const& outputToVisualize,
         PXR_NS::TfTokenVector const& outputs, RenderBufferBindings const& inputs,
         PXR_NS::GfVec4d const& viewport);
+
+    /// Set the formats overriding the render delegate's default ones, per AOV name.
+    /// \param formats The format of each AOV to override e.g., a float format for Neye, whose
+    /// default Storm format (UNorm8Vec4) cannot hold negative components. AOVs not listed keep
+    /// the render delegate's default format.
+    /// \note The render buffers are recreated by the next \ref SetRenderOutputs call when the
+    /// formats change.
+    void SetRenderOutputFormats(RenderOutputFormats const& formats);
+
+    /// Get the formats overriding the render delegate's default ones.
+    RenderOutputFormats const& GetRenderOutputFormats() const;
 
     /// Get the renderer outputs.
     PXR_NS::TfTokenVector const& GetRenderOutputs() const;

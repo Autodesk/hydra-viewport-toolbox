@@ -21,10 +21,15 @@
 
 #include <pxr/pxr.h>
 
+#include <pxr/base/gf/half.h>
+#include <pxr/imaging/hd/renderBuffer.h>
 #include <pxr/imaging/hgi/tokens.h>
 #include <pxr/usd/usdGeom/xformable.h>
 
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstring>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -309,4 +314,66 @@ HVT_TEST(TestVisualizeAOV, display_color_AOV_with_switches)
     // Validate the rendering result.
 
     ASSERT_TRUE(context->validateImages(computedImageName, TestHelpers::gTestNames.fixtureName));
+}
+
+HVT_TEST(TestVisualizeAOV, render_Neye_with_float_format)
+{
+    // This unit test validates that FramePassParams::renderOutputFormats overrides the default
+    // AOV format: Storm stores Neye as UNorm8Vec4 by default, which clamps the negative components
+    // of the eye-space normal to zero, while a float format keeps them.
+
+    auto context = TestHelpers::CreateTestContext();
+    TestHelpers::TestStage stage(context->_backend);
+
+    auto filepath = TestHelpers::ResolveAssetPath("usd/default_scene.usdz").generic_u8string();
+    ASSERT_TRUE(stage.open(filepath));
+
+    auto framePass = TestHelpers::FramePassInstance::CreateInstance(
+        "HdStormRendererPlugin", stage.stage(), context->_backend);
+
+    float minX     = 0.0f;
+    float maxX     = 0.0f;
+    int frameCount = 10;
+
+    auto render = [&]()
+    {
+        auto& params               = framePass.sceneFramePass->params();
+        params.visualizeAOV        = HdAovTokens->color;
+        params.renderOutputs       = { HdAovTokens->color, HdAovTokens->depth, HdAovTokens->Neye };
+        params.renderOutputFormats = { { HdAovTokens->Neye, HdFormatFloat16Vec4 } };
+
+        TestHelpers::RenderSecondFramePass(framePass, context->width(), context->height(),
+            context->presentationEnabled(), stage, {}, true, TestHelpers::ColorDarkGrey, true);
+        context->_backend->waitForGPUIdle();
+
+        // Reads the x component of every eye-space normal on the last frame.
+        if (frameCount == 1)
+        {
+            HdRenderBuffer* neye = framePass.sceneFramePass->GetRenderBuffer(HdAovTokens->Neye);
+            EXPECT_TRUE(neye);
+            if (neye)
+            {
+                EXPECT_EQ(neye->GetFormat(), HdFormatFloat16Vec4);
+                neye->Resolve();
+                auto const* data   = static_cast<uint8_t const*>(neye->Map());
+                size_t const count = neye->GetWidth() * neye->GetHeight();
+                for (size_t i = 0; data && i < count; ++i)
+                {
+                    GfHalf x;
+                    std::memcpy(&x, data + i * 4 * sizeof(GfHalf), sizeof(GfHalf));
+                    minX = std::min(minX, static_cast<float>(x));
+                    maxX = std::max(maxX, static_cast<float>(x));
+                }
+                neye->Unmap();
+            }
+        }
+
+        return --frameCount > 0;
+    };
+
+    context->run(render, framePass.sceneFramePass.get());
+
+    // Surfaces facing left and right of the camera both appear in the default scene.
+    EXPECT_LT(minX, -0.1f);
+    EXPECT_GT(maxX, 0.1f);
 }

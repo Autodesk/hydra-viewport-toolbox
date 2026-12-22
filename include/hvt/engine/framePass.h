@@ -161,6 +161,11 @@ struct HVT_API FramePassParams : public BasicLayerParams
     /// \note This is used to override the default render outputs.
     PXR_NS::TfTokenVector renderOutputs;
 
+    /// The render buffer formats overriding the render delegate's default ones, per AOV name.
+    /// \note For example, Storm stores Neye as UNorm8Vec4, which clamps negative components to
+    /// zero; requesting HdFormatFloat16Vec4 keeps the signed eye-space normal.
+    RenderOutputFormats renderOutputFormats;
+
     /// View, model and world settings.
     /// @{
     ViewParams viewInfo;
